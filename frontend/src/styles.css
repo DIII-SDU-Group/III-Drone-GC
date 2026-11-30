@@ -2105,3 +2105,34 @@ code {
   stroke: #ffffff;
   stroke-width: 5px;
 }
+
+.body-alignment__instruction {
+  margin: 0 0 12px;
+}
+
+.body-alignment__progress {
+  height: 10px;
+  margin: 12px 0 8px;
+  overflow: hidden;
+  border: 1px solid #c8d1dc;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.body-alignment__progress span {
+  display: block;
+  height: 100%;
+  background: #0f6b3e;
+  transition: width 0.4s ease;
+}
+
+.body-alignment__hint {
+  margin: 0 0 12px;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.operation-form__frame-hint {
+  margin: 0 0 8px;
+  color: #c8d1dc;
+}

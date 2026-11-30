@@ -169,6 +169,7 @@ export interface ExternalVisionState {
   fusion_timestamp?: string | null;
   origin_valid?: boolean | null;
   origin_freshness?: Freshness;
+  calibration?: OptiTrackCalibrationState | null;
 }
 
 export type Freshness = "fresh" | "stale" | "unknown";
@@ -366,6 +367,35 @@ export interface OperatorStateSnapshot {
   rosbag?: RosbagDomainState;
   events?: EventsDomainState;
   command_results?: Array<CommandResultMessage>;
+}
+
+export interface OptiTrackCalibrationState {
+  state?: "idle" | "collecting" | "succeeded" | "failed" | "cancelled" | "unknown";
+  session_id?: string | null;
+  message?: string | null;
+  hint?: string | null;
+  progress?: number | null;
+  elapsed_s?: number | null;
+  timeout_s?: number | null;
+  rotation_deg?: number | null;
+  axis_spread?: number | null;
+  residual_deg?: number | null;
+  uncertainty_deg?: number | null;
+  lag_ms?: number | null;
+  windows?: number | null;
+  estimate_roll_deg?: number | null;
+  estimate_pitch_deg?: number | null;
+  estimate_yaw_deg?: number | null;
+  result_roll_deg?: number | null;
+  result_pitch_deg?: number | null;
+  result_yaw_deg?: number | null;
+  applied_roll_deg?: number | null;
+  applied_pitch_deg?: number | null;
+  applied_yaw_deg?: number | null;
+  freshness?: Freshness;
+  timestamp?: string | null;
+  persisted?: boolean | null;
+  persist_message?: string | null;
 }
 
 export interface ParameterApplyResult {

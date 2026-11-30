@@ -96,7 +96,9 @@ schemas.
 - Browser-based continuous manual joystick/stick control is out of scope.
 - Launching or controlling QGroundControl is out of scope.
 - Emergency force-stop/kill runtime override is out of scope.
-- Audible/browser sound alerts are out of scope.
+- Audible/browser sound alerts are out of scope, except the completion tone of
+  the OptiTrack body-alignment calibration (opti_track profile), which tells
+  the operator moving the aircraft by hand that the fit is done.
 - Tablet/mobile support is out of scope for v2.
 - Raw/custom JSON operation calls are out of scope for the normal operator UI.
 
@@ -636,7 +638,8 @@ Out of scope for v2:
 - Emergency force-stop/kill runtime override while armed, in flight, or vehicle
   state is unknown. This requires a separate safety design.
 - Launching or controlling QGroundControl from GUI v2.
-- Audible/browser sound alerts.
+- Audible/browser sound alerts, other than the OptiTrack body-alignment
+  calibration's completion tone.
 
 ## 8. Safety And Command Gating
 

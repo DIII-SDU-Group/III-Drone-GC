@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   DisabledControl,
@@ -18,6 +18,9 @@ type FieldDef = {
   label: string;
   type: "number" | "text" | "frame";
   unit?: string;
+  // Entered in degrees (or degrees per second) and sent in radians, as the
+  // maneuver servers expect.
+  degrees?: boolean;
   min?: number;
   max?: number;
   step?: number;
@@ -28,7 +31,6 @@ type OperationDef = {
   operation: string;
   label: string;
   commandId: string;
-  frameDefault?: string;
   requiresFrame?: boolean;
   requiresTargetContext?: boolean;
   requiresCableContext?: boolean;
@@ -40,18 +42,16 @@ const operationDefs: OperationDef[] = [
     operation: "fly_to_position",
     label: "Fly to position",
     commandId: "custom_operation.fly_to_position.start",
-    frameDefault: "map",
     requiresFrame: true,
-    fields: positionFields("map"),
+    fields: positionFields("drone"),
   },
   {
     operation: "cable_aware_fly_to_position",
     label: "Cable-aware fly to position",
     commandId: "custom_operation.cable_aware_fly_to_position.start",
-    frameDefault: "powerline",
     requiresFrame: true,
     requiresCableContext: true,
-    fields: positionFields("powerline"),
+    fields: positionFields("world"),
   },
   {
     operation: "fly_to_object",
@@ -99,7 +99,7 @@ const operationDefs: OperationDef[] = [
       { key: "target_cable_id", label: "Cable ID", type: "number", min: 0, max: 999, defaultValue: 0 },
       { key: "duration_s", label: "Duration", type: "number", unit: "s", min: 0, max: 600, step: 1, defaultValue: 10 },
       { key: "target_z_velocity", label: "Z velocity", type: "number", unit: "m/s", min: -5, max: 5, step: 0.1, defaultValue: 0 },
-      { key: "target_yaw_rate", label: "Yaw rate", type: "number", unit: "deg/s", min: -180, max: 180, step: 1, defaultValue: 0 },
+      { key: "target_yaw_rate", label: "Yaw rate", type: "number", unit: "deg/s", min: -180, max: 180, step: 1, defaultValue: 0, degrees: true },
     ],
   },
 ];
@@ -116,6 +116,8 @@ export function OperationsPage({
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [readiness, setReadiness] = useState<Record<string, string>>({});
   const customOperationModeActive = isCustomOperationModeActive(state);
+  const lastResult = lastOperationResult(state);
+  useFailureNotice(lastResult, (toast) => setToasts((current) => [...current, toast]));
   // Operations the runtime profile does not offer are listed, not offered.
   const availableDefs = operationDefs.filter((def) => !customOperationUnavailableReason(state, def.operation));
   const restrictionReasons = operationDefs
@@ -170,8 +172,8 @@ export function OperationsPage({
             <dd>{customOperationModeActive ? "active" : "inactive"}</dd>
           </div>
           <div>
-            <dt>Feedback</dt>
-            <dd>{latestOperationFeedback(state)}</dd>
+            <dt>Last result</dt>
+            <dd>{lastResult ? resultText(lastResult) : "none"}</dd>
           </div>
         </dl>
         <UrgentActionButton
@@ -196,7 +198,9 @@ export function OperationsPage({
                 <h3>{def.label}</h3>
                 <span>{def.operation}</span>
               </div>
-              {def.frameDefault ? <p>Frame default: {def.frameDefault}</p> : null}
+              {def.requiresFrame ? (
+                <p className="operation-form__frame-hint">{frameHint(String(values[def.operation].frame_id))}</p>
+              ) : null}
               {def.fields.map((field) => (
                 <OperationField
                   def={def}
@@ -270,9 +274,9 @@ function OperationField({
       <div className="field-stack">
         <label htmlFor={id}>{field.label}</label>
         <DisabledControl reason={disabledReason} className="disabled-control--fill"><select id={id} value={String(value)} disabled={Boolean(disabledReason)} onChange={(event) => onChange(event.target.value)}>
-          <option value="map">map</option>
-          <option value="powerline">powerline</option>
-          <option value="target">target</option>
+          {COORDINATE_FRAMES.map((frame) => (
+            <option key={frame.id} value={frame.id}>{frame.label}</option>
+          ))}
         </select></DisabledControl>
       </div>
     );
@@ -285,13 +289,28 @@ function OperationField({
   );
 }
 
-function positionFields(frameDefault: string): FieldDef[] {
+// Positions are given in the world frame (the lab's Motive frame indoors) or
+// relative to the aircraft; the maneuver server fixes a drone-frame target in
+// the world frame once, when the operation starts.
+const COORDINATE_FRAMES = [
+  { id: "drone", label: "drone (relative to the aircraft)" },
+  { id: "world", label: "world" },
+] as const;
+
+function frameHint(frameId: string): string {
+  return frameId === "drone"
+    ? "Relative to the aircraft when the operation starts: x forward, y left, z up; yaw relative to its heading. All zero holds the current position."
+    : "World coordinates (the Motive frame in the lab): x, y, z up from the origin; yaw counter-clockwise from +x.";
+}
+
+function positionFields(frameDefault: "drone" | "world"): FieldDef[] {
   return [
     { key: "frame_id", label: "Coordinate frame", type: "frame", defaultValue: frameDefault },
     { key: "x", label: "X", type: "number", unit: "m", min: -100, max: 100, step: 0.1, defaultValue: 0 },
     { key: "y", label: "Y", type: "number", unit: "m", min: -100, max: 100, step: 0.1, defaultValue: 0 },
-    { key: "z", label: "Z", type: "number", unit: "m", min: -20, max: 100, step: 0.1, defaultValue: 2 },
-    { key: "yaw", label: "Yaw", type: "number", unit: "deg", min: -180, max: 180, step: 1, defaultValue: 0 },
+    // A drone-frame target defaults to no change; a world-frame one to 2 m up.
+    { key: "z", label: "Z", type: "number", unit: "m", min: -20, max: 100, step: 0.1, defaultValue: frameDefault === "drone" ? 0 : 2 },
+    { key: "yaw", label: "Yaw", type: "number", unit: "deg", min: -180, max: 180, step: 1, defaultValue: 0, degrees: true },
   ];
 }
 
@@ -299,7 +318,7 @@ function targetFields(): FieldDef[] {
   return [
     { key: "target_id", label: "Target ID", type: "number", min: 0, max: 9999, defaultValue: 0 },
     { key: "target_type", label: "Target type", type: "number", min: 0, max: 99, defaultValue: 0 },
-    { key: "reference_frame_id", label: "Reference frame", type: "frame", defaultValue: "target" },
+    { key: "reference_frame_id", label: "Reference frame", type: "frame", defaultValue: "world" },
   ];
 }
 
@@ -317,7 +336,12 @@ function initialOperationValues(): Record<string, Record<string, string | number
 }
 
 function operationArguments(def: OperationDef, values: Record<string, string | number>): Record<string, unknown> {
-  return Object.fromEntries(def.fields.map((field) => [field.key, values[field.key]]));
+  return Object.fromEntries(
+    def.fields.map((field) => [
+      field.key,
+      field.degrees ? (Number(values[field.key]) * Math.PI) / 180 : values[field.key],
+    ]),
+  );
 }
 
 function operationDisabledReason(state: RuntimeStoreState, def: OperationDef): string | undefined {
@@ -376,13 +400,58 @@ export function operationCancelDisabledReason(state: RuntimeStoreState): string 
   return isOperationActive(state) ? undefined : "No custom operation is active.";
 }
 
-function latestOperationFeedback(state: RuntimeStoreState): string {
+type OperationResult = { operationId: string; operation: string; outcome: "succeeded" | "failed" | "cancelled"; error?: string };
+
+// The newest finished operation, from the runtime's operation events.
+function lastOperationResult(state: RuntimeStoreState): OperationResult | null {
   const events = state.domains.operation?.latest?.operation_events;
-  if (Array.isArray(events) && events.length > 0) {
-    return JSON.stringify(events[events.length - 1]);
+  if (!Array.isArray(events)) return null;
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index] as { event_type?: string; operation_id?: string; operation?: string; payload?: { result?: Record<string, unknown> } };
+    if (event?.event_type !== "result") continue;
+    const result = event.payload?.result ?? {};
+    const cancelled = result.cancelled === true || result.status === "cancelled";
+    const error = typeof result.error === "string" && result.error ? result.error : undefined;
+    return {
+      operationId: String(event.operation_id ?? ""),
+      operation: String(event.operation ?? "operation"),
+      outcome: cancelled ? "cancelled" : result.success === true ? "succeeded" : "failed",
+      error,
+    };
   }
-  const result = state.command_results.find((item) => item.command_id.startsWith("custom_operation."));
-  return result ? `${result.command_id} ${result.status}` : "none";
+  return null;
+}
+
+function resultText(result: OperationResult): string {
+  const label = operationLabel(result.operation);
+  return result.outcome === "failed" ? `${label} failed: ${result.error ?? "no reason given"}` : `${label} ${result.outcome}`;
+}
+
+function operationLabel(operation: string): string {
+  return operationDefs.find((def) => def.operation === operation)?.label ?? operation;
+}
+
+// Tells the operator once when an operation fails, with its reason; a result
+// already on screen when the page opens is not announced again.
+function useFailureNotice(result: OperationResult | null, notify: (toast: ToastMessage) => void) {
+  const seen = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const key = result ? `${result.operationId}:${result.outcome}` : null;
+    if (seen.current === undefined) {
+      seen.current = key;
+      return;
+    }
+    if (key === seen.current) return;
+    seen.current = key;
+    if (result?.outcome === "failed") {
+      notify({
+        id: `operation-${result.operationId}-failed`,
+        severity: "danger",
+        title: `${operationLabel(result.operation)} failed`,
+        message: result.error ?? "The operation ended without a reason.",
+      });
+    }
+  }, [result?.operationId, result?.outcome]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 function commandResponseToResult(response: CommandResponse): CommandResult {

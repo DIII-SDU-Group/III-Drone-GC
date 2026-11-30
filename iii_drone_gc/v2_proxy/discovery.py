@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from time import sleep
-from typing import Any, Protocol
+from threading import Condition, Lock
+from time import monotonic
+from typing import Any, Callable, Protocol
 from urllib.parse import urlparse
 
 from pydantic import Field
@@ -53,32 +54,100 @@ class StaticDiscoveryProvider:
         return list(self.endpoints)
 
 
+def _interface_addresses() -> frozenset[str]:
+    import ifaddr
+
+    return frozenset(
+        str(ip.ip)
+        for adapter in ifaddr.get_adapters()
+        for ip in adapter.ips
+        if ip.is_IPv4
+    )
+
+
 class ZeroconfDiscoveryProvider:
+    """Keep one mDNS browser running and answer scans from what it has seen.
+
+    A fresh browser per scan misses answers: the aircraft responder multicasts
+    a record at most once per second (RFC 6762 section 6), and the default
+    first query asks for a unicast (QU) answer that the host's own mDNS daemon
+    can receive instead of us. Scans one second apart therefore came back
+    empty. A long-lived browser keeps the records cached until they expire or
+    the aircraft withdraws them.
+    """
+
     def __init__(
         self,
         service_type: str = RUNTIME_API_SERVICE_TYPE,
         allowed_hostname: str = AIRCRAFT_MDNS_HOSTNAME,
+        interface_addresses: Callable[[], frozenset[str]] = _interface_addresses,
     ):
         self.service_type = service_type
         self.allowed_hostname = allowed_hostname.rstrip(".").lower()
+        self._interface_addresses = interface_addresses
+        self._start_lock = Lock()
+        self._changed = Condition()
+        self._zeroconf: Any = None
+        self._addresses: frozenset[str] | None = None
+        self._endpoints: dict[str, RuntimeEndpointSummary] = {}
 
     def scan(self, *, timeout_s: float = 1.0) -> list[RuntimeEndpointSummary]:
+        self._ensure_browsing(timeout_s=timeout_s)
+        deadline = monotonic() + timeout_s
+        with self._changed:
+            while not self._endpoints:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    break
+                self._changed.wait(remaining)
+            return list(self._endpoints.values())
+
+    def close(self) -> None:
+        with self._changed:
+            zeroconf, self._zeroconf = self._zeroconf, None
+            self._addresses = None
+            self._endpoints.clear()
+        if zeroconf is not None:
+            zeroconf.close()
+
+    def _ensure_browsing(self, *, timeout_s: float) -> None:
+        with self._start_lock:
+            self._start_browsing_if_needed(timeout_s=timeout_s)
+
+    def _start_browsing_if_needed(self, *, timeout_s: float) -> None:
+        # Zeroconf binds its sockets to the interfaces present at start-up, so
+        # restart the browser when the ground computer joins another network.
+        addresses = self._interface_addresses()
+        with self._changed:
+            if self._zeroconf is not None and addresses == self._addresses:
+                return
+        self.close()
         try:
-            from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
+            from zeroconf import (
+                DNSQuestionType,
+                ServiceBrowser,
+                ServiceListener,
+                Zeroconf,
+            )
         except Exception as exc:
             raise RuntimeError(f"zeroconf discovery unavailable: {exc}") from exc
 
-        endpoints: dict[str, RuntimeEndpointSummary] = {}
+        provider = self
+        resolve_timeout_ms = max(int(timeout_s * 1000), 1000)
 
         class _Listener(ServiceListener):
             def add_service(self, zeroconf: Any, service_type: str, name: str) -> None:
                 info = zeroconf.get_service_info(
-                    service_type, name, timeout=int(timeout_s * 1000)
+                    service_type,
+                    name,
+                    timeout=resolve_timeout_ms,
+                    question_type=DNSQuestionType.QM,
                 )
                 server = str(getattr(info, "server", "")).rstrip(".").lower()
-                if info is not None and server == self_outer.allowed_hostname:
+                endpoint = None
+                if info is not None and server == provider.allowed_hostname:
                     endpoint = _endpoint_from_service_info(name=name, info=info)
-                    endpoints[endpoint.endpoint_id] = endpoint
+                provider._record(zeroconf, name, endpoint)
 
             def update_service(
                 self, zeroconf: Any, service_type: str, name: str
@@ -88,16 +157,31 @@ class ZeroconfDiscoveryProvider:
             def remove_service(
                 self, zeroconf: Any, service_type: str, name: str
             ) -> None:
-                del zeroconf, service_type, name
+                del service_type
+                provider._record(zeroconf, name, None)
 
-        self_outer = self
         zeroconf = Zeroconf()
-        try:
-            ServiceBrowser(zeroconf, self.service_type, _Listener())
-            sleep(timeout_s)
-        finally:
-            zeroconf.close()
-        return list(endpoints.values())
+        with self._changed:
+            self._zeroconf = zeroconf
+            self._addresses = addresses
+        ServiceBrowser(
+            zeroconf,
+            self.service_type,
+            _Listener(),
+            question_type=DNSQuestionType.QM,
+        )
+
+    def _record(
+        self, zeroconf: Any, name: str, endpoint: RuntimeEndpointSummary | None
+    ) -> None:
+        with self._changed:
+            if zeroconf is not self._zeroconf:
+                return
+            if endpoint is None:
+                self._endpoints.pop(name, None)
+            else:
+                self._endpoints[name] = endpoint
+            self._changed.notify_all()
 
 
 class RuntimeDiscoveryService:

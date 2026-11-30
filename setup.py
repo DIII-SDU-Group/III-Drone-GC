@@ -30,6 +30,7 @@ setup(
         'uvicorn>=0.29,<1',
         'websockets>=12,<16',
         'zeroconf>=0.132,<1',
+        'ifaddr>=0.2,<1',
     ],
     tests_require=['pytest'],
     zip_safe=True,

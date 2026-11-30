@@ -9,6 +9,8 @@ import {
 } from "../components";
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import { externalVisionRows } from "../format/externalVision";
+import { BodyAlignmentCalibration } from "./BodyAlignmentCalibration";
+import { runtimeProfile } from "../state/capabilities";
 import type { CommandResponse, ExternalVisionState } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
 
@@ -121,6 +123,15 @@ export function FlightPage({
       </section>
 
       {state.domains.vehicle?.external_vision ? <ExternalVision vision={state.domains.vehicle.external_vision} /> : null}
+
+      {runtimeProfile(state) === "opti_track" && state.domains.vehicle?.external_vision?.calibration ? (
+        <BodyAlignmentCalibration
+          calibration={state.domains.vehicle.external_vision.calibration}
+          commandsDisabledReason={state.connection.commands_disabled_reason ?? undefined}
+          runCommand={(commandId) => void runCommand(commandId)}
+          notify={(toast) => setToasts((current) => [...current, toast])}
+        />
+      ) : null}
 
       <section className="workflow-section source-drilldown">
         <h3>MAVSDK and ROS/uXRCE Sources</h3>

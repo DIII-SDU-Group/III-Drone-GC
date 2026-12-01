@@ -129,8 +129,8 @@ scripts/workspace/gui_v2_sim_e2e_smoke.py \
 The runner performs one bounded cycle through the same proxy/runtime command
 IDs used by the GUI:
 
-1. Arm, take off, and start recording while PX4 remains in Hold between setup
-   operations.
+1. Arm and take off while PX4 remains in Hold between setup operations; the
+   flight recorder records the flight by itself from takeoff.
 2. Resolve the calibrated overview and eligible-start fixtures into the current
    ROS world frame, fly to them through cable-aware CustomOperation actions,
    return to PX4 Hold, and allow state/perception to settle at each pose.
@@ -145,7 +145,7 @@ IDs used by the GUI:
    increase only while charging, request Leave Cable, and confirm inspection
    resumes.
 6. Exercise phase-specific `Leave cable now`, Global Hold, mission ownership
-   release, landing, and recording stop.
+   release, landing, and the flight recorder's segment changes.
 
 Fixture coordinates and Gazebo truth are setup-only. The runner never teleports
 an armed aircraft: overview and eligible-start motion uses cable-aware flight,
@@ -223,7 +223,7 @@ Open `http://127.0.0.1:5174` and verify:
 - Runtime page shows API/daemon/socket/booted/active state and service lists.
 - Flight page shows fused PX4 state once PX4/Gazebo is available.
 - Operations page validates, starts, and cancels a safe custom operation.
-- Payload, Perception, Configuration, Rosbags, Logs, and Map pages render
+- Payload, Perception, Configuration, Flight data, Logs, and Map pages render
   their current state without ROS/DDS on the GC side.
 - disconnect/reconnect does not queue commands; commands stay disabled until a
   runtime is selected and its session reopened.

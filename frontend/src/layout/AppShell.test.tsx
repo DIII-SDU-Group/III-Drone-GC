@@ -82,7 +82,7 @@ function state(): RuntimeStoreState {
           },
         },
       },
-      rosbag: { recording: true, recording_id: "bag-1", owner: "inspection", duration_seconds: 125, size_bytes: 28000000, free_space_bytes: 52000000000, freshness: "fresh" },
+      rosbag: { recording: true, recording_id: "2026-12-01/inspection-production/2026-12-01_14-15-02Z", segment: "inspection-production", duration_seconds: 125, size_bytes: 28000000, free_space_bytes: 52000000000, freshness: "fresh" },
     },
     events: [
       {
@@ -119,7 +119,7 @@ describe("AppShell", () => {
     expect(screen.getByText("running / active")).toBeInTheDocument();
     expect(screen.getByText("49% / armed / mission / fresh")).toBeInTheDocument();
     expect(screen.getByText("pending edits")).toBeInTheDocument();
-    expect(screen.getByText("REC inspection / 2:05 / 26.7 MiB / 48.4 GiB free")).toBeInTheDocument();
+    expect(screen.getByText("REC inspection-production / 2:05 / 26.7 MiB / 48.4 GiB free")).toBeInTheDocument();
     expect(screen.getByText("Reach Cable / Recharge now: effect active")).toBeInTheDocument();
     expect(screen.getByText("1 warning")).toBeInTheDocument();
     expect(document.querySelector(".operator-console")).toHaveAttribute("data-min-viewport", "1440x900");
@@ -137,6 +137,28 @@ describe("AppShell", () => {
     rerender(<AppShell state={optiTrack} onHold={() => accepted("px4.hold")} onCancelOperation={() => accepted("custom_operation.cancel")} />);
 
     expect(screen.getByRole("status")).toHaveTextContent("Live status");
+  });
+
+  it("shows III's state and the automatic stop after disarm in the status bar", () => {
+    const stopped = state();
+    stopped.domains.system = {
+      ...stopped.domains.system,
+      iii_state: "stopped",
+      auto_stop: { enabled: true, state: "idle", last_result: "stopped", last_reason: "auto stop: disarmed" },
+    };
+    const { rerender } = renderAppShell({ state: stopped });
+    const bar = within(screen.getByLabelText("Global runtime status"));
+    expect(bar.getByText("running / active / III stopped after disarm")).toBeInTheDocument();
+
+    const pending = state();
+    pending.domains.system = { ...pending.domains.system, iii_state: "running", auto_stop: { enabled: true, state: "pending" } };
+    rerender(<AppShell state={pending} onHold={() => accepted("px4.hold")} onCancelOperation={() => accepted("custom_operation.cancel")} />);
+    expect(bar.getByText("running / active / III auto stop pending")).toBeInTheDocument();
+
+    const running = state();
+    running.domains.system = { ...running.domains.system, iii_state: "running", auto_stop: { enabled: false, state: "disabled" } };
+    rerender(<AppShell state={running} onHold={() => accepted("px4.hold")} onCancelOperation={() => accepted("custom_operation.cancel")} />);
+    expect(bar.getByText("running / active / III running")).toBeInTheDocument();
   });
 
   it("labels configuration unchanged when no edits are pending", () => {
@@ -234,7 +256,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("heading", { name: "Configuration" })).toBeInTheDocument();
 
     fireEvent.click(within(statusBar).getByRole("button", { name: /Rosbag/ }));
-    expect(screen.getByRole("heading", { name: "Rosbags" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Flight data" })).toBeInTheDocument();
 
     fireEvent.click(within(statusBar).getByRole("button", { name: /PX4/ }));
     expect(screen.getByRole("heading", { name: "Flight" })).toBeInTheDocument();

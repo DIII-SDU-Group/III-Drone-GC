@@ -10,4 +10,3 @@ export { PerceptionPage } from "./PerceptionPage";
 export { RuntimePage } from "./RuntimePage";
 export { RosbagsPage } from "./RosbagsPage";
 export type { DashboardProps } from "./Dashboard";
-export type { RosbagDownloadHandler } from "./RosbagsPage";

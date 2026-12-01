@@ -21,7 +21,7 @@ function state(): RuntimeStoreState {
         freshness: "fresh",
       },
       payload: { gripper_status: "closed", charger_status: "idle", battery_voltage: 24.5, freshness: "fresh" },
-      rosbag: { recording: true, owner: "runtime", size_bytes: 1024, freshness: "fresh" },
+      rosbag: { recording: true, segment: "manual", size_bytes: 1024, freshness: "fresh" },
       configuration: { active_snapshot_id: "snapshot-1", pending_edits: true, freshness: "fresh" },
     },
     events: [

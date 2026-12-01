@@ -30,7 +30,7 @@ function snapshot(): OperatorStateSnapshot {
     payload: { gripper_status: "open", charger_status: "idle", freshness: "fresh" },
     configuration: { active_snapshot_id: "default", pending_edits: false, freshness: "fresh" },
     simulation: { profile: "sim", px4_gazebo_status: "running", freshness: "fresh" },
-    rosbag: { recording: false, owner: "runtime", freshness: "fresh" },
+    rosbag: { recording: false, freshness: "fresh" },
     events: {
       freshness: "fresh",
       recent_events: [

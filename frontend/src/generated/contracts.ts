@@ -18,6 +18,18 @@ export interface ApiError {
   timestamp?: string;
 }
 
+export interface AutoStopState {
+  enabled?: boolean;
+  state?: "disabled" | "idle" | "pending" | "stopping";
+  detail?: string | null;
+  pending_reason?: string | null;
+  stop_due_at?: string | null;
+  last_reason?: string | null;
+  last_result?: "stopped" | "failed" | "cancelled" | null;
+  last_detail?: string | null;
+  last_at?: string | null;
+}
+
 export interface BatteryPolicyState {
   level?: "normal" | "low" | "critical" | "unknown";
   recharge_imminent?: boolean | null;
@@ -578,6 +590,24 @@ export interface ProjectionPlane {
   normal?: Point3;
 }
 
+export interface Px4LogStaging {
+  enabled?: boolean;
+  state?: "disabled" | "idle" | "waiting_for_disarm" | "waiting_for_iii_stop" | "waiting_for_log_close" | "downloading" | "draining";
+  detail?: string | null;
+  directory?: string | null;
+  current_file?: string | null;
+  current_profile?: string | null;
+  current_size_bytes?: number | null;
+  progress?: number | null;
+  pending_count?: number | null;
+  staged_count?: number;
+  last_staged_file?: string | null;
+  last_staged_size_bytes?: number | null;
+  last_staged_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+}
+
 export interface PylonEndpoint {
   id: number;
   x: number;
@@ -611,16 +641,41 @@ export interface RosbagDomainState {
   error_reason?: string | null;
   latest?: Record<string, unknown>;
   recording?: boolean;
+  segment?: string | null;
   recording_id?: string | null;
   output_dir?: string | null;
   storage_root?: string | null;
-  available_topics?: Array<string>;
-  owner?: string;
-  size_bytes?: number | null;
-  free_space_bytes?: number | null;
   started_at?: string | null;
   duration_seconds?: number | null;
+  start_reason?: string | null;
+  flight_id?: string | null;
+  airborne?: boolean | null;
+  mission_active?: boolean | null;
+  mission_id?: string | null;
+  custom_operation_active?: boolean | null;
+  topic_count?: number | null;
+  size_bytes?: number | null;
+  free_space_bytes?: number | null;
   recording_error?: string | null;
+  recordings?: Array<RosbagRecording>;
+  px4_logs?: Px4LogStaging | null;
+}
+
+export interface RosbagRecording {
+  recording_id: string;
+  date: string;
+  segment: string;
+  path?: string | null;
+  state?: "finished" | "recording" | "incomplete";
+  started_at?: string | null;
+  start_reason?: string | null;
+  ended_at?: string | null;
+  end_reason?: string | null;
+  flight_id?: string | null;
+  mission_id?: string | null;
+  profile?: string | null;
+  topic_count?: number | null;
+  size_bytes?: number | null;
 }
 
 export interface SimulationDomainState {
@@ -660,6 +715,10 @@ export interface SystemDomainState {
   booted?: boolean | null;
   active?: boolean | null;
   capabilities?: ProfileCapabilities | null;
+  iii_state?: "running" | "stopped" | "transition" | "unknown";
+  auto_stop?: AutoStopState | null;
+  log_session_id?: string | null;
+  log_session_dir?: string | null;
 }
 
 export interface TargetState {

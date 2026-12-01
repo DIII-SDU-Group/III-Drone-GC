@@ -38,6 +38,75 @@ async function hold(button: HTMLElement) {
 afterEach(() => vi.useRealTimers());
 
 describe("RuntimePage", () => {
+  it("shows III's state and the automatic stop after disarm", () => {
+    const base = state();
+    const stopped = state({
+      domains: {
+        ...base.domains,
+        system: {
+          ...base.domains.system,
+          iii_state: "stopped",
+          auto_stop: {
+            enabled: true,
+            state: "idle",
+            last_result: "stopped",
+            last_reason: "auto stop: disarmed",
+            last_at: "2026-12-01T14:20:05Z",
+          },
+        },
+      },
+    });
+    const dispatch = vi.fn((commandId: string) => response(commandId));
+    const { rerender } = render(<RuntimePage state={stopped} dispatchCommand={dispatch} />);
+    const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(value("III")).toBe("stopped");
+    expect(value("Auto stop")).toBe("on: stops III after a flight once disarmed with no mission running");
+    expect(
+      screen.getByText("III stopped automatically after disarm (auto stop: disarmed) at 2026-12-01T14:20:05Z."),
+    ).toHaveAttribute("role", "status");
+
+    const pending = state({
+      domains: {
+        ...base.domains,
+        system: {
+          ...base.domains.system,
+          iii_state: "running",
+          auto_stop: { enabled: true, state: "pending", pending_reason: "auto stop: mission ended while disarmed", stop_due_at: "2026-12-01T14:30:05Z" },
+        },
+      },
+    });
+    rerender(<RuntimePage state={pending} dispatchCommand={dispatch} />);
+    expect(value("III")).toBe("running");
+    expect(value("Auto stop")).toBe("stopping III at 2026-12-01T14:30:05Z (auto stop: mission ended while disarmed)");
+
+    const off = state({ domains: { ...base.domains, system: { ...base.domains.system, auto_stop: { enabled: false, state: "disabled" } } } });
+    rerender(<RuntimePage state={off} dispatchCommand={dispatch} />);
+    expect(value("Auto stop")).toBe("off for this profile");
+    expect(value("III")).toBe("unknown");
+  });
+
+  it("reports a PX4 log download a start cancelled", async () => {
+    vi.useFakeTimers();
+    const base = state();
+    const stopped = state({ domains: { ...base.domains, system: { ...base.domains.system, active: false } } });
+    const dispatch = vi.fn((commandId: string) =>
+      commandId === "runtime.start"
+        ? Promise.resolve({
+            request_id: "start-1",
+            command_id: "runtime.start",
+            accepted: true,
+            message: "started",
+            result: { px4_log_staging: { download_cancelled: true, detail: "III start requested during the download of PX4 log x.ulg" } },
+          })
+        : response(commandId),
+    );
+    render(<RuntimePage state={stopped} dispatchCommand={dispatch} />);
+    await hold(within(document.querySelector(".runtime-mutation-grid") as HTMLElement).getByRole("button", { name: "Start" }));
+    expect(dispatch).toHaveBeenCalledWith("runtime.start", undefined);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText(/III start requested during the download of PX4 log x.ulg/)).toBeInTheDocument();
+  });
+
   it("loads status, entities, and services automatically and paginates them", async () => {
     const dispatch = vi.fn((commandId: string) => response(commandId));
     render(<RuntimePage state={state()} dispatchCommand={dispatch} />);

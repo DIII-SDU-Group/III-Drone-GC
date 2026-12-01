@@ -161,7 +161,7 @@ function dashboardCategories(
       status: domainStatus(rosbag),
       rows: [
         { label: "Recording", value: rosbag?.recording ? "yes" : "no" },
-        { label: "Owner", value: rosbag?.owner ?? "unknown" },
+        { label: "Segment", value: rosbag?.segment ?? "none" },
         { label: "Size", value: rosbag?.size_bytes != null ? `${rosbag.size_bytes} bytes` : "unknown" },
       ],
     },

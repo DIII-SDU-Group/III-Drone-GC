@@ -1,32 +1,78 @@
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import type { RuntimeStoreState } from "../state";
 import { RosbagsPage } from "./RosbagsPage";
 
+const ACTIVE = "2026-12-01/inspection-production/2026-12-01_14-20-00Z";
+
 function state(overrides: Partial<RuntimeStoreState> = {}): RuntimeStoreState {
   return {
-    generated_at: "2026-05-27T18:00:00Z",
+    generated_at: "2026-12-01T14:25:00Z",
     domains: {
-      mission: { mission_state: "ready", latest: {}, freshness: "fresh" },
+      mission: { mission_state: "active", latest: {}, freshness: "fresh" },
       rosbag: {
         recording: true,
-        recording_id: "manual-1",
-        output_dir: "/bags/manual-1",
+        segment: "inspection-production",
+        recording_id: ACTIVE,
+        output_dir: `/bags/${ACTIVE}`,
         storage_root: "/bags",
-        available_topics: ["/tf", "/diagnostics"],
-        owner: "manual",
+        started_at: "2026-12-01T14:20:00Z",
+        duration_seconds: 3725,
+        start_reason: "mission_started",
+        flight_id: "2026-12-01_14-15-02Z",
+        airborne: true,
+        mission_active: true,
+        mission_id: "inspection-production",
+        custom_operation_active: false,
+        topic_count: 87,
         size_bytes: 2048,
+        free_space_bytes: 52000000000,
         freshness: "fresh",
         source_label: "rosbag_recorder",
-        latest: {
-          status: { recording: true, recording_id: "manual-1", owner: "manual" },
-          recordings: [
-            { recording_id: "bag-1", path: "/bags/bag-1", size_bytes: 123, owner: "manual" },
-            { recording_id: "mission-bag", path: "/bags/mission-bag", size_bytes: 4096, owner: "mission" },
-          ],
-        },
+        recordings: [
+          {
+            recording_id: ACTIVE,
+            date: "2026-12-01",
+            segment: "inspection-production",
+            state: "recording",
+            started_at: "2026-12-01T14:20:00Z",
+            start_reason: "mission_started",
+            size_bytes: 2048,
+          },
+          {
+            recording_id: "2026-12-01/manual/2026-12-01_14-15-02Z",
+            date: "2026-12-01",
+            segment: "manual",
+            state: "finished",
+            started_at: "2026-12-01T14:15:02Z",
+            start_reason: "takeoff",
+            ended_at: "2026-12-01T14:20:00Z",
+            end_reason: "mission_started",
+            size_bytes: 4096,
+          },
+          {
+            recording_id: "2026-11-30/manual/2026-11-30_09-00-00Z",
+            date: "2026-11-30",
+            segment: "manual",
+            state: "incomplete",
+            started_at: "2026-11-30T09:00:00Z",
+            start_reason: "takeoff",
+            size_bytes: 123,
+          },
+          {
+            recording_id: "2026-12-01/manual/2026-12-01_10-00-00Z",
+            date: "2026-12-01",
+            segment: "manual",
+            state: "finished",
+            started_at: "2026-12-01T10:00:00Z",
+            start_reason: "takeoff",
+            ended_at: "2026-12-01T10:05:00Z",
+            end_reason: "recorder_stopped",
+            size_bytes: 1024,
+          },
+        ],
       },
     },
     events: [],
@@ -42,153 +88,175 @@ function state(overrides: Partial<RuntimeStoreState> = {}): RuntimeStoreState {
   };
 }
 
-function accepted(command_id = "rosbag.start") {
-  return {
-    request_id: `${command_id}-1`,
-    command_id,
-    accepted: true,
-  };
+function value(label: string): string {
+  const term = screen.getByText(label, { selector: "dt" });
+  return term.nextElementSibling?.textContent ?? "";
 }
 
-afterEach(() => {
-  vi.useRealTimers();
-});
-
 describe("RosbagsPage", () => {
-  it("shows continuously reconciled recorder state and recordings", () => {
-    const { rerender } = render(<RosbagsPage state={state()} dispatchCommand={vi.fn()} />);
+  it("shows the flight recorder's status", () => {
+    render(<RosbagsPage state={state()} />);
 
-    expect(screen.getByText("manual-1")).toBeInTheDocument();
-    expect(screen.getByText("/bags/manual-1")).toBeInTheDocument();
-    expect(screen.getByText("2.0 KiB")).toBeInTheDocument();
-    expect(screen.getByText("bag-1")).toBeInTheDocument();
+    expect(value("Recorder")).toBe("Recording");
+    expect(value("Segment")).toBe("inspection-production");
+    expect(value("Recording ID")).toBe(ACTIVE);
+    expect(value("Started at")).toBe("2026-12-01T14:20:00Z");
+    expect(value("Duration")).toBe("1:02:05");
+    expect(value("Reason")).toBe("mission started");
+    expect(value("Flight ID")).toBe("2026-12-01_14-15-02Z");
+    expect(value("Airborne")).toBe("yes");
+    expect(value("Mission")).toBe("active (inspection-production)");
+    expect(value("Custom operation")).toBe("no");
+    expect(value("Topics")).toBe("87");
+    expect(value("Size")).toBe("2.0 KiB");
+    expect(value("Free space")).toBe("48.4 GiB");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 
-    rerender(
+  it("offers no way to start, stop or download recordings", () => {
+    render(<RosbagsPage state={state()} />);
+
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText("iii rosbag pull")).toBeInTheDocument();
+  });
+
+  it("shows an idle recorder and its error", () => {
+    render(
       <RosbagsPage
         state={state({
           domains: {
             rosbag: {
               recording: false,
-              recording_id: null,
-              owner: "unknown",
+              airborne: false,
+              mission_active: false,
+              custom_operation_active: false,
+              free_space_bytes: 52000000000,
+              recording_error: "ros2 bag record exited with code 1",
               freshness: "fresh",
-              latest: { recordings: [] },
+              recordings: [],
             },
           },
         })}
-        dispatchCommand={vi.fn()}
       />,
     );
 
-    expect(screen.getByText("none")).toBeInTheDocument();
-    expect(screen.getAllByText("no").length).toBeGreaterThan(0);
+    expect(value("Recorder")).toBe("Idle");
+    expect(value("Segment")).toBe("none");
+    expect(value("Duration")).toBe("not recording");
+    expect(value("Mission")).toBe("no");
+    expect(screen.getByRole("alert")).toHaveTextContent("ros2 bag record exited with code 1");
+    expect(screen.getByText("No recordings yet.")).toBeInTheDocument();
   });
 
-  it("starts and stops manual recordings without a client-controlled output path", async () => {
-    const dispatchCommand = vi.fn().mockResolvedValue(accepted());
-    render(<RosbagsPage state={state()} dispatchCommand={dispatchCommand} />);
+  it("groups recordings by date then segment, newest first", () => {
+    render(<RosbagsPage state={state()} />);
 
-    fireEvent.change(screen.getByLabelText("Recording ID prefix"), { target: { value: "operator bag" } });
-    expect(screen.getByLabelText("Recording ID prefix")).toHaveValue("operator_bag");
-    fireEvent.click(screen.getByLabelText("All topics"));
-    expect(screen.getByLabelText("Search topics")).toBeEnabled();
-    fireEvent.change(screen.getByLabelText("Search topics"), { target: { value: "diag" } });
-    const topicSelect = screen.getByLabelText("Topics") as HTMLSelectElement;
-    Array.from(topicSelect.options).forEach((option) => { option.selected = true; });
-    fireEvent.change(topicSelect);
-    fireEvent.click(screen.getByLabelText("Hidden topics"));
-    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
-    await screen.findByRole("status");
-    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    const days = screen.getAllByRole("region", { name: /^Recordings / });
+    expect(days.map((day) => within(day).getByRole("heading", { level: 4 }).textContent)).toEqual(["2026-12-01", "2026-11-30"]);
 
-    expect(dispatchCommand).toHaveBeenCalledWith("rosbag.start", {
-      recording_id: "operator_bag",
-      all_topics: false,
-      topics: ["/diagnostics"],
-      include_hidden_topics: true,
-    });
-    expect(dispatchCommand).toHaveBeenCalledWith("rosbag.stop", { recording_id: "manual-1", timeout_sec: 5.0 });
+    const today = days[0];
+    expect(within(today).getAllByRole("heading", { level: 5 }).map((heading) => heading.textContent)).toEqual([
+      "inspection-production",
+      "manual",
+    ]);
+    const rows = within(today).getAllByRole("article");
+    expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual([
+      ACTIVE,
+      "2026-12-01/manual/2026-12-01_14-15-02Z",
+      "2026-12-01/manual/2026-12-01_10-00-00Z",
+    ]);
+    expect(rows[0]).toHaveTextContent("14:20:00Z – now");
+    expect(rows[0]).toHaveTextContent("Recording");
+    expect(rows[1]).toHaveTextContent("14:15:02Z – 14:20:00Z");
+    expect(rows[1]).toHaveTextContent("started: takeoff; ended: mission started");
+    expect(rows[1]).toHaveTextContent("Finished");
+    expect(rows[1]).toHaveTextContent("4.0 KiB");
+    expect(within(days[1]).getByRole("article")).toHaveTextContent("Incomplete");
   });
 
-  it("requires press-and-hold for start and stop in Mission mode", () => {
-    vi.useFakeTimers();
-    const dispatchCommand = vi.fn().mockResolvedValue(accepted());
+  it("shows PX4 log staging: a download in progress, the last staged log and an error", () => {
+    const base = state();
     render(
       <RosbagsPage
-        state={state({ domains: { mission: { mission_state: "active", latest: {}, freshness: "fresh" }, rosbag: state().domains.rosbag } })}
-        dispatchCommand={dispatchCommand}
-      />,
-    );
-
-    expect(screen.getByRole("button", { name: "Start recording" })).toBeEnabled();
-
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Start recording" }));
-    act(() => vi.advanceTimersByTime(1500));
-    expect(dispatchCommand).toHaveBeenCalledWith("rosbag.start", expect.objectContaining({ hold_confirmed: true }));
-    fireEvent.pointerUp(screen.getByRole("button", { name: "Start recording" }));
-
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Stop recording" }));
-    act(() => vi.advanceTimersByTime(1500));
-    expect(dispatchCommand).toHaveBeenCalledWith("rosbag.stop", expect.objectContaining({ hold_confirmed: true }));
-    fireEvent.pointerUp(screen.getByRole("button", { name: "Stop recording" }));
-  });
-
-  it("requires press-and-hold with ownership warning when stopping mission-owned recording", () => {
-    vi.useFakeTimers();
-    const dispatchCommand = vi.fn().mockResolvedValue(accepted("rosbag.stop"));
-    render(
-      <RosbagsPage
-        state={state({
+        state={{
+          ...base,
           domains: {
-            mission: { mission_state: "ready", latest: {}, freshness: "fresh" },
+            ...base.domains,
             rosbag: {
-              ...state().domains.rosbag,
-              recording_id: "mission-bag",
-              owner: "mission",
+              ...base.domains.rosbag,
+              px4_logs: {
+                enabled: true,
+                state: "downloading",
+                detail: "downloading 2026-12-01/2026-12-01_14-15-02Z.ulg",
+                directory: "/home/iii/ws/flight-data/real/px4-logs",
+                current_file: "2026-12-01/2026-12-01_14-15-02Z.ulg",
+                current_size_bytes: 31457280,
+                progress: 0.4,
+                current_profile: "real",
+                pending_count: 3,
+                staged_count: 2,
+                last_staged_file: "/home/iii/ws/flight-data/real/px4-logs/2026-12-01/2026-12-01_10-00-00Z.ulg",
+                last_staged_size_bytes: 2097152,
+                last_staged_at: "2026-12-01T10:06:00Z",
+                last_error: "PX4 log staging failed: LOG_REQUEST_LIST timed out",
+                last_error_at: "2026-12-01T09:00:00Z",
+              },
             },
           },
-        })}
-        dispatchCommand={dispatchCommand}
+        }}
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Stop recording" })).toBeEnabled();
-
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Stop recording" }));
-    act(() => vi.advanceTimersByTime(1500));
-    expect(dispatchCommand).toHaveBeenCalledWith("rosbag.stop", {
-      recording_id: "mission-bag",
-      timeout_sec: 5.0,
-      hold_confirmed: true,
-    });
-    fireEvent.pointerUp(screen.getByRole("button", { name: "Stop recording" }));
+    expect(value("Staging")).toBe("Downloading 2026-12-01/2026-12-01_14-15-02Z.ulg into real: 40% of 30.0 MiB");
+    expect(value("Backlog")).toBe("3 waiting; 2 staged since the runtime started");
+    expect(value("Last staged")).toBe("2026-12-01_10-00-00Z.ulg (2.0 MiB)");
+    expect(value("Staged at")).toBe("2026-12-01T10:06:00Z");
+    expect(value("Log folder")).toBe("/home/iii/ws/flight-data/real/px4-logs");
+    expect(screen.getByRole("alert")).toHaveTextContent("LOG_REQUEST_LIST timed out (2026-12-01T09:00:00Z)");
+    expect(screen.getByText("iii px4 log pull")).toBeInTheDocument();
   });
 
-  it("refreshes list through runtime command and streams downloads through the proxy callback", async () => {
-    const dispatchCommand = vi.fn().mockResolvedValue(accepted("rosbag.list"));
-    const downloadRecording = vi.fn().mockResolvedValue({
-      id: "download-bag-1",
-      severity: "success",
-      title: "Download started",
-      message: "Streaming bag-1 through proxy",
-    });
-    render(<RosbagsPage state={state()} dispatchCommand={dispatchCommand} downloadRecording={downloadRecording} />);
+  it("shows a cancelled download PX4 is still sending", () => {
+    const base = state();
+    render(
+      <RosbagsPage
+        state={{
+          ...base,
+          domains: {
+            ...base.domains,
+            rosbag: {
+              ...base.domains.rosbag,
+              px4_logs: { enabled: true, state: "draining", staged_count: 0, pending_count: null },
+            },
+          },
+        }}
+      />,
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh list" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Download" })[0]);
-
-    expect(dispatchCommand).toHaveBeenCalledWith("rosbag.list", undefined);
-    expect(downloadRecording).toHaveBeenCalledWith("bag-1");
-    expect((await screen.findAllByRole("status")).at(-1)).toHaveTextContent("Streaming bag-1 through proxy");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(value("Staging")).toBe("Waiting for PX4 to finish sending a cancelled log");
+    expect(value("Backlog")).toBe("not listed yet; 0 staged since the runtime started");
   });
 
-  it("falls back to runtime download command when no proxy callback is supplied", () => {
-    const dispatchCommand = vi.fn().mockResolvedValue(accepted("rosbag.download"));
-    render(<RosbagsPage state={state()} dispatchCommand={dispatchCommand} />);
+  it("says what the staging waits for: a disarm, or III to stop", () => {
+    const base = state();
+    const withStaging = (px4_logs: Record<string, unknown>) => ({
+      ...base,
+      domains: { ...base.domains, rosbag: { ...base.domains.rosbag, px4_logs } },
+    }) as RuntimeStoreState;
+    const { rerender } = render(
+      <RosbagsPage state={withStaging({ enabled: true, state: "waiting_for_iii_stop", detail: "disarmed; waiting for III to stop", staged_count: 0 })} />,
+    );
+    expect(value("Staging")).toBe("Waiting for III to stop");
+    expect(value("Detail")).toBe("disarmed; waiting for III to stop");
+    rerender(<RosbagsPage state={withStaging({ enabled: true, state: "waiting_for_disarm", staged_count: 0 })} />);
+    expect(value("Staging")).toBe("Waiting for the aircraft to disarm");
+  });
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Download" })[1]);
+  it("says when the runtime does not stage PX4 logs", () => {
+    render(<RosbagsPage state={state()} />);
 
-    expect(dispatchCommand).toHaveBeenCalledWith("rosbag.download", { recording_id: "mission-bag" });
+    expect(screen.getByText("This runtime does not stage PX4 logs.")).toBeInTheDocument();
+    expect(screen.queryByText("Staging", { selector: "dt" })).not.toBeInTheDocument();
   });
 });

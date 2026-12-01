@@ -74,7 +74,7 @@ const pages: Array<{ id: AppPage; label: string; icon: typeof LayoutDashboard }>
   { id: "payload", label: "Payload", icon: Package },
   { id: "perception", label: "Perception", icon: RadioTower },
   { id: "configuration", label: "Configuration", icon: SlidersHorizontal },
-  { id: "rosbags", label: "Rosbags", icon: Database },
+  { id: "rosbags", label: "Flight data", icon: Database },
   { id: "logs", label: "Logs", icon: ScrollText },
   { id: "map", label: "Map", icon: Map },
   { id: "flight", label: "Flight", icon: Plane },
@@ -211,7 +211,7 @@ export function AppShell({
             onOpenRuntime={() => requestPageChange("runtime")}
           />
         ) : null}
-        {currentPage.id === "rosbags" ? <RosbagsPage state={state} dispatchCommand={dispatchCommand} /> : null}
+        {currentPage.id === "rosbags" ? <RosbagsPage state={state} /> : null}
         {currentPage.id === "logs" ? <LogsPage state={state} authenticated={state.connection.connected} logsClient={logsClient} /> : null}
         {currentPage.id === "map" ? <MapPage mapState={mapState} /> : null}
         {currentPage.id !== "mission" && currentPage.id !== "dashboard" &&
@@ -397,7 +397,7 @@ function statusSummary(state: RuntimeStoreState, configurationHasPendingEdits = 
     .length;
 
   return {
-    runtime: state.connection.connected ? `${system?.api_state ?? "api"} / ${system?.daemon_state ?? "daemon"}` : "disconnected",
+    runtime: state.connection.connected ? runtimeSummary(system) : "disconnected",
     vehicle: [
       batteryLabel(vehicle?.battery_remaining),
       armedLabel(vehicle?.armed),
@@ -521,7 +521,7 @@ function rosbagSummary(rosbag: RuntimeStoreState["domains"]["rosbag"]): string {
   if (rosbag.recording_error) return `error: ${rosbag.recording_error}`;
   if (!rosbag.recording) return `idle / ${formatBytes(rosbag.free_space_bytes, "space unknown")} free`;
   return [
-    `REC ${rosbag.owner ?? "unknown"}`,
+    `REC ${rosbag.segment ?? "unknown"}`,
     formatDuration(rosbag.duration_seconds),
     formatBytes(rosbag.size_bytes, "space unknown"),
     `${formatBytes(rosbag.free_space_bytes, "space unknown")} free`,
@@ -542,6 +542,16 @@ function missionSummary(mission: RuntimeStoreState["domains"]["mission"]): strin
   );
   const phase = activeMode?.display_name ?? mission?.mission_state ?? "inactive";
   return activeIntent ? `${phase} / ${activeIntent.label}: ${intentLifecycleLabel(activeIntent.lifecycle ?? "cleared")}` : phase;
+}
+
+function runtimeSummary(system: RuntimeStoreState["domains"]["system"]): string {
+  const base = `${system?.api_state ?? "api"} / ${system?.daemon_state ?? "daemon"}`;
+  const autoStop = system?.auto_stop;
+  if (autoStop?.state === "pending") return `${base} / III auto stop pending`;
+  if (autoStop?.state === "stopping") return `${base} / III stopping automatically`;
+  if (system?.iii_state === "stopped" && autoStop?.last_result === "stopped") return `${base} / III stopped after disarm`;
+  if (system?.iii_state && system.iii_state !== "unknown") return `${base} / III ${system.iii_state}`;
+  return base;
 }
 
 function intentLifecycleLabel(value: string): string {

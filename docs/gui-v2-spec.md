@@ -589,23 +589,45 @@ Candidate additions for GUI v2:
   - Support follow, search/filter, and downloading/exporting the current view.
   - Use REST for log source listing, historical chunks/tail, and downloads.
   - Use WebSocket for live/follow log streaming.
-- Rosbag recorder controls:
-  - Use the existing rosbag recorder node in the system.
-  - Show current recorder state continuously.
-  - Start/stop recording manually from the GUI.
-  - Recorder controls remain available across operational modes.
-  - Reconcile state continuously because mission mode or other runtime logic may
-    start/stop recording underneath the GUI.
-  - Show recording owner/source when known, for example GUI/manual or mission.
-  - Starting or stopping recording during mission mode requires press-and-hold
-    confirmation.
-  - Stopping a recording started by mission/runtime logic is allowed but
-    requires press-and-hold confirmation and a clear ownership warning.
-  - List available recordings where supported.
-  - Download/export recordings where practical.
-  - Recording downloads/exports are served by `iii-runtime-api` from the
-    runtime host and proxied through the ground-control backend/proxy to the
-    browser.
+  - The sources are those of the active III log session
+    (`flight-data/<profile>/logs/<UTC date>/<session id>/`); show its session
+    id (the system domain's `log_session_id`).
+- Flight data (the `Flight data` page):
+  - All flight data on the runtime host lives in one tree per runtime profile,
+    mirroring the ground computer's `flight-data/`:
+    `/home/iii/ws/flight-data/<profile>/{rosbags,px4-logs,logs}`. The profile
+    (`sim`, `hil`, `opti_track`, `real`) is always the runtime's own; in SIM
+    `/home/iii/ws` is the host checkout, so SIM data lands in its
+    `flight-data/sim/`.
+  - The Mission package's rosbag recorder records every flight by itself, like
+    normal logging: one recording per flight segment (`manual`,
+    `custom-operation` or the mission catalog id), a new recording at every
+    segment change, stored as
+    `<artifact_root>/<YYYY-MM-DD>/<segment>/<YYYY-MM-DD_HH-MM-SSZ>/` with a
+    `segment.yaml`; `artifact_root` is the profile's `rosbags/` directory.
+  - Recordings are never started or stopped from the GUI, the runtime API or
+    any other client; there are no rosbag start/stop commands.
+  - Show the recorder status continuously: recording or idle, segment,
+    recording ID, start time and running duration, start reason, flight ID,
+    airborne / mission / custom-operation state, topic count, size, free space
+    and any recorder error.
+  - List the recordings grouped by date, then segment, newest first, each with
+    its start/end time and reasons, state (finished, recording, incomplete) and
+    size.
+  - Recordings are copied off the runtime host with `iii rosbag pull`.
+  - PX4 log staging: only while the aircraft is disarmed and III is stopped
+    (on entering that state, and once on connecting to PX4 in it) the runtime
+    API downloads, newest first, every closed PX4 log not staged anywhere in
+    the flight-data tree to `<profile>/px4-logs/<UTC date>/<UTC start>Z.ulg`
+    (named like `iii px4 log pull`), never within 10 s of an arm or III state
+    change; arming or III starting cancels a download. The profile comes from
+    evidence: this runtime's session, else the flight recordings made during
+    the log, else `unknown`. Show the stager's state (idle, waiting for the
+    aircraft to disarm, waiting for III to stop, waiting, downloading with
+    file, profile and progress, waiting for PX4 to finish a cancelled
+    download), the backlog (logs waiting, logs
+    staged since the runtime started), the last staged log with size and time,
+    the log folder and any error. The state is `px4_logs` in the rosbag domain.
 - Event log:
   - Command requests.
   - Accepted/rejected actions.
@@ -1054,7 +1076,7 @@ Tests:
 - Operation action lifecycle tests: validate-only, start, feedback, result,
   rejection, active-operation conflict, and cancel.
 - Parameter workflow tests through configuration server fakes.
-- Rosbag recorder state reconciliation tests.
+- Flight recorder status and recording listing tests.
 - Log listing/tail/follow/download tests.
 
 ### 11.3 Ground-Control Proxy
@@ -1092,7 +1114,7 @@ Acceptance criteria:
 - Only one selected runtime is controlled at a time.
 - Dashboard is the first page after login and is primarily diagnostic.
 - Dedicated pages exist for Runtime, Flight, Operations, Payload, Perception,
-  Configuration, Rosbags, Logs, and Map.
+  Configuration, Flight data, Logs, and Map.
 - Global bottom status bar is visible on every page.
 - Global status bar shows compact runtime/PX4/control/config/rosbag/health
   state.
@@ -1235,10 +1257,9 @@ Parity acceptance:
   - Snapshot/default/unsaved/non-default semantics must be implemented
     consistently.
 - Rosbag recorder:
-  - Existing recorder node API must support or be extended for state,
-    ownership/source, manual start/stop, listing, and export/download.
-  - Mission/runtime-owned recording state must reconcile cleanly with manual GUI
-    commands.
+  - The recorder node records every flight by itself and reports its status
+    (segment, start reason, flight ID, storage) through its status service;
+    the runtime API reports that status and lists the recordings.
 - Map/perception data shaping:
   - Runtime API must transform ROS TF/perception/powerline data into compact
     frontend-friendly geometry.
@@ -1329,7 +1350,7 @@ Dedicated pages:
 - `Perception`: PL mapper controls, powerline overview update, and perception
   diagnostics.
 - `Configuration`: structured parameter editor and snapshots.
-- `Rosbags`: recorder controls and recordings.
+- `Flight data`: flight recorder status, PX4 log staging and recordings.
 - `Logs`: all logs and source-specific logs.
 - `Map`: full map/perception visualization.
 - `Mission`: manual-preparation status, fixed inspection activation, recharge
@@ -1364,7 +1385,7 @@ The global status bar is interactive:
 - PX4/control-owner items navigate to the Flight page.
 - Active operation items navigate to the Operations page.
 - Configuration badges navigate to the Configuration page.
-- Rosbag state navigates to the Rosbags page.
+- Rosbag state navigates to the Flight data page.
 - Health/warning items open details or navigate to the relevant diagnostics/logs.
 
 Runtime status summary belongs on the main dashboard.
@@ -1378,6 +1399,11 @@ system controls:
 - daemon-managed service list and status.
 - service start/stop/restart controls where supported.
 - runtime profile information.
+- III's state (running, stopped, starting or stopping) and the automatic III
+  stop after a flight (the system domain's `iii_state` and `auto_stop`): on or
+  off for the profile, a pending stop with its reason, and the last automatic
+  stop ("III stopped automatically after disarm"); the status bar's Runtime
+  item shows the same. A start that cancelled a PX4 log download says so.
 - links or entry points into relevant logs.
 
 Runtime control confirmation:

@@ -50,8 +50,9 @@ site, and staged test. Simulation evidence does not authorize field flight.
 - [ ] MAVSDK/MAVLink and ROS/uXRCE state agree and are fresh.
 - [ ] Runtime API status distinguishes API/daemon/socket/booted/active and all
   required mission modes are registered with stable live PX4 IDs.
-- [ ] Inspection recording is active and available storage exceeds the mission
-  and reserve budget.
+- [ ] The flight recorder is recording the flight (segment `manual` while
+  airborne) without error, and available storage exceeds the mission and
+  reserve budget.
 - [ ] Operator and safety pilot reviewed the stop criteria and rollback steps.
 
 ## Stage Progression
@@ -74,7 +75,7 @@ safety justification.
 - [ ] Operator confirms the prominent aircraft ID, runtime ID, and real profile
   before connecting; a mismatched identity is rejected.
 - [ ] Dashboard, Mission, Flight, Payload, Perception, Map, Configuration,
-  Rosbags, and Logs show fresh typed state or an explicit unavailable reason.
+  Flight data, and Logs show fresh typed state or an explicit unavailable reason.
 - [ ] Dangerous runtime mutations blocked while armed/in-flight/unknown are
   disabled in the UI and rejected by the runtime API.
 - [ ] Stop criteria remain visible from Mission and as persistent alerts.
@@ -104,7 +105,8 @@ safety justification.
   the constant `inspection_demo` mode after press-and-hold.
 - [ ] Starts inside the corridor, longitudinally outside the pylon span, on a
   cable, with stale pose, invalid GPS, stale perception, incomplete overview,
-  inactive recording, or changed/missing mode ID are rejected before motion.
+  critically low recording storage, or changed/missing mode ID are rejected
+  before motion.
 - [ ] Starting position may otherwise vary; no pre-known mission-start position
   is required.
 
@@ -141,8 +143,12 @@ safety justification.
   alert with prescribed action and recent command/mode context.
 - [ ] Safety pilot lands and disarms through the approved manual path. Mission
   landing/disarm is not interpreted as an unexpected takeover.
-- [ ] Recording stops automatically after executor control ends according to the
-  current recorder ownership contract. Logs and rosbag export are complete.
+- [ ] The flight recorder started a new recording at each segment change
+  (`manual`, the mission catalog id, back to `manual`) and closed the last one
+  after landing. Logs and rosbag export are complete.
+- [ ] After disarm the Flight data page shows the flight's PX4 log staged under
+  `/home/iii/ws/flight-data/real/px4-logs/<UTC date>/` with PX4's size, then
+  the backlog of older logs staged one by one (backlog count falls to 0).
 
 ## Required Artifacts
 

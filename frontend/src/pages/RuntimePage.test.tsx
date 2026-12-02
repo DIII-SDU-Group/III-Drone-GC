@@ -38,20 +38,18 @@ async function hold(button: HTMLElement) {
 afterEach(() => vi.useRealTimers());
 
 describe("RuntimePage", () => {
-  it("shows III's state and the automatic stop after disarm", () => {
+  it("shows III's state and the system daemon's auto stop", () => {
     const base = state();
     const stopped = state({
       domains: {
         ...base.domains,
-        system: {
-          ...base.domains.system,
-          iii_state: "stopped",
+        system: { ...base.domains.system, iii_state: "stopped" },
+        flight_data: {
+          freshness: "fresh",
           auto_stop: {
             enabled: true,
-            state: "idle",
-            last_result: "stopped",
-            last_reason: "auto stop: disarmed",
-            last_at: "2026-12-01T14:20:05Z",
+            keep_running: ["configuration_server", "tf"],
+            last: { at: "2026-12-02T14:12:40Z", result: "stopped", stopped: ["pl_mapper", "mission_executor"], kept: ["tf"], detail: null },
           },
         },
       },
@@ -60,51 +58,51 @@ describe("RuntimePage", () => {
     const { rerender } = render(<RuntimePage state={stopped} dispatchCommand={dispatch} />);
     const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
     expect(value("III")).toBe("stopped");
-    expect(value("Auto stop")).toBe("on: stops III after a flight once disarmed with no mission running");
-    expect(
-      screen.getByText("III stopped automatically after disarm (auto stop: disarmed) at 2026-12-01T14:20:05Z."),
-    ).toHaveAttribute("role", "status");
+    expect(value("Auto stop")).toBe("on: at each cut the daemon stops III except the nodes kept running");
+    expect(value("Kept running")).toBe("configuration_server, tf");
+    expect(value("Last auto stop")).toBe("stopped at 2026-12-02 14:12:40Z");
+    expect(screen.getByText("Stopped: pl_mapper, mission_executor. Kept: tf.")).toHaveAttribute("role", "status");
 
-    const pending = state({
-      domains: {
-        ...base.domains,
-        system: {
-          ...base.domains.system,
-          iii_state: "running",
-          auto_stop: { enabled: true, state: "pending", pending_reason: "auto stop: mission ended while disarmed", stop_due_at: "2026-12-01T14:30:05Z" },
-        },
-      },
-    });
-    rerender(<RuntimePage state={pending} dispatchCommand={dispatch} />);
-    expect(value("III")).toBe("running");
-    expect(value("Auto stop")).toBe("stopping III at 2026-12-01T14:30:05Z (auto stop: mission ended while disarmed)");
-
-    const off = state({ domains: { ...base.domains, system: { ...base.domains.system, auto_stop: { enabled: false, state: "disabled" } } } });
+    const off = state({ domains: { ...base.domains, flight_data: { auto_stop: { enabled: false, keep_running: [], last: null } } } });
     rerender(<RuntimePage state={off} dispatchCommand={dispatch} />);
     expect(value("Auto stop")).toBe("off for this profile");
+    expect(value("Last auto stop")).toBe("none yet");
     expect(value("III")).toBe("unknown");
+
+    rerender(<RuntimePage state={base} dispatchCommand={dispatch} />);
+    expect(screen.getByText(/auto stop is unknown until its flight data status is read/)).toBeInTheDocument();
   });
 
-  it("reports a PX4 log download a start cancelled", async () => {
+  it("warns while the newest PX4 log downloads and shows the daemon's refusal", async () => {
     vi.useFakeTimers();
     const base = state();
-    const stopped = state({ domains: { ...base.domains, system: { ...base.domains.system, active: false } } });
+    const downloading = state({
+      domains: {
+        ...base.domains,
+        flight_data: { px4_log: { state: "downloading", blocking: true, file: "2026-12-02_14-03-01Z.ulg", progress: 0.4, eta_seconds: 42 } },
+      },
+    });
+    const refusal = "PX4 log 2026-12-02_14-03-01Z.ulg still downloading: 40 %, about 42 s left";
     const dispatch = vi.fn((commandId: string) =>
-      commandId === "runtime.start"
+      commandId === "runtime.restart"
         ? Promise.resolve({
-            request_id: "start-1",
-            command_id: "runtime.start",
-            accepted: true,
-            message: "started",
-            result: { px4_log_staging: { download_cancelled: true, detail: "III start requested during the download of PX4 log x.ulg" } },
+            request_id: "restart-1",
+            command_id: "runtime.restart",
+            accepted: false,
+            message: refusal,
+            rejection: { code: "conflict" as const, message: refusal, details: { daemon_code: "PX4_LOG_DOWNLOAD_IN_PROGRESS" } },
           })
         : response(commandId),
     );
-    render(<RuntimePage state={stopped} dispatchCommand={dispatch} />);
-    await hold(within(document.querySelector(".runtime-mutation-grid") as HTMLElement).getByRole("button", { name: "Start" }));
-    expect(dispatch).toHaveBeenCalledWith("runtime.start", undefined);
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.getByText(/III start requested during the download of PX4 log x.ulg/)).toBeInTheDocument();
+    render(<RuntimePage state={downloading} dispatchCommand={dispatch} />);
+    expect(screen.getByRole("alert", { name: "PX4 log still downloading" })).toHaveTextContent(
+      "2026-12-02_14-03-01Z.ulg, 40 %, about 42 s left",
+    );
+    await hold(within(document.querySelector(".runtime-mutation-grid") as HTMLElement).getByRole("button", { name: "Restart" }));
+    expect(dispatch).toHaveBeenCalledWith("runtime.restart", { cold: false });
+    await act(async () => { for (let index = 0; index < 5; index += 1) await Promise.resolve(); });
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(screen.getByText("Command rejected")).toBeInTheDocument();
   });
 
   it("loads status, entities, and services automatically and paginates them", async () => {

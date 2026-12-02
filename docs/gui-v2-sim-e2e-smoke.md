@@ -49,7 +49,7 @@ The script:
   - runtime/system/subsystems.
   - vehicle/control/mission/operation.
   - payload/perception/powerline/configuration.
-  - map, rosbag, logs, command handlers, and event history.
+  - map, flight data, logs, command handlers, and event history.
 - logs out and tears the compose stack down unless `--keep-compose` is set.
 
 Artifacts are written to `log/gui-v2-sim-e2e-smoke/<timestamp>/`:
@@ -78,7 +78,7 @@ This adds:
 - PL mapper start/pause/freeze/stop.
 - powerline overview update.
 - configuration snapshot list.
-- rosbag list.
+- flight data list.
 - custom-operation validate/start/cancel.
 
 Every command must return `accepted: true`; otherwise the smoke fails with the

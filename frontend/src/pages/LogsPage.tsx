@@ -179,13 +179,13 @@ export function LogsPage({
           </div>
         </div>
         <p className="control-hint">
-          III session:{" "}
+          Flight:{" "}
           {state.domains.system?.log_session_id ? (
             <code title={state.domains.system.log_session_dir ?? undefined}>{state.domains.system.log_session_id}</code>
           ) : (
             "none found"
           )}
-          {" "}(III&apos;s logs are kept per session in the aircraft&apos;s <code>flight-data/&lt;profile&gt;/logs/</code>)
+          {" "}(III&apos;s logs are kept per flight in the aircraft&apos;s <code>flight-data/&lt;profile&gt;/&lt;date&gt;/&lt;flight&gt;/logs/</code>)
         </p>
         <div className="log-source-list">
           {sources.map((source) => (

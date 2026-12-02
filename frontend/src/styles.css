@@ -1407,50 +1407,48 @@ code {
 .inventory-table td:first-child { width: 72px; }
 .inventory-table .table-actions .press-hold { min-width: 76px; }
 
-.recording-list {
-  display: grid;
-  gap: 8px;
-}
+.px4-log-banner strong { font-size: 1.05rem; }
+.px4-log-banner progress { width: min(420px, 100%); margin-top: 8px; }
 
-.recording-day h4 {
-  margin: 16px 0 4px;
-  color: #17202a;
-}
-
-.recording-segment h5 {
-  margin: 10px 0 2px;
-  color: #4f6275;
-  font-size: 0.9rem;
-}
-
-.recording-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 100px;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid #e1e6ed;
-}
-
-.recording-row p {
-  margin: 4px 0 0;
-  overflow: hidden;
-  color: #4f6275;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recording-row span {
-  color: #334658;
+.flights-table .flight-row--not-flown td { color: #6b7a89; }
+.flights-table .flight-row--selected td { background: #eef6fb; }
+.flight-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
+.flight-badge {
+  padding: 1px 6px;
+  border: 1px solid #c8d1dc;
+  border-radius: 999px;
+  font-size: 0.75rem;
   font-weight: 700;
 }
+.flight-badge--open { border-color: #0f6b3e; color: #0f6b3e; }
+.flight-badge--not-flown { border-color: #8a99a8; color: #4f6275; }
+.flight-badge--cut-off { border-color: #9a6700; color: #8a5a00; }
 
-.recording-row .recording-state--recording { color: #b42318; }
-.recording-row .recording-state--incomplete { color: #8a5a00; }
+.segment-timeline { display: grid; gap: 6px; margin: 12px 0; }
+.segment-lane { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 8px; }
+.segment-lane__label { color: #4f6275; font-size: 0.82rem; font-weight: 700; }
+.segment-lane__track { position: relative; height: 18px; border-radius: 4px; background: #eef2f6; }
+.segment-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; }
+.segment-bar--ground { background: #8a99a8; }
+.segment-bar--airborne { background: #1473a6; }
+.segment-bar--mission { background: #0f6b3e; }
+.segment-bar--custom_operation { background: #9a6700; }
+.segment-bar--running { opacity: 0.6; }
+.segment-axis { display: flex; justify-content: space-between; margin-left: 148px; color: #4f6275; font-size: 0.78rem; }
+.flight-events ol { margin: 8px 0 0; padding-left: 20px; color: #334658; font-size: 0.85rem; }
 
 @media (max-width: 640px) {
-  .recording-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .recording-row > :first-child { grid-column: 1 / -1; }
+  .segment-lane { grid-template-columns: minmax(0, 1fr); }
+  .segment-axis { margin-left: 0; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .log-source-list {
@@ -1805,6 +1803,11 @@ code {
   color: #17202a;
   text-align: left;
   cursor: pointer;
+}
+
+.status-item--alert {
+  border-color: #9b1c31;
+  background: #fde8ec;
 }
 
 .status-item:hover {

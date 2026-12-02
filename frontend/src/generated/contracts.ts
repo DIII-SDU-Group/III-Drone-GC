@@ -18,18 +18,6 @@ export interface ApiError {
   timestamp?: string;
 }
 
-export interface AutoStopState {
-  enabled?: boolean;
-  state?: "disabled" | "idle" | "pending" | "stopping";
-  detail?: string | null;
-  pending_reason?: string | null;
-  stop_due_at?: string | null;
-  last_reason?: string | null;
-  last_result?: "stopped" | "failed" | "cancelled" | null;
-  last_detail?: string | null;
-  last_at?: string | null;
-}
-
 export interface BatteryPolicyState {
   level?: "normal" | "low" | "critical" | "unknown";
   recharge_imminent?: boolean | null;
@@ -140,7 +128,7 @@ export interface ControlDomainState {
   transition_target?: string | null;
 }
 
-export type DomainName = "system" | "vehicle" | "control" | "mission" | "operation" | "perception" | "powerline" | "map" | "payload" | "configuration" | "simulation" | "rosbag" | "events";
+export type DomainName = "system" | "vehicle" | "control" | "mission" | "operation" | "perception" | "powerline" | "map" | "payload" | "configuration" | "simulation" | "flight_data" | "events";
 
 export type ErrorCode = "authentication_required" | "forbidden" | "conflict" | "invalid_request" | "unsupported" | "profile_restricted" | "stale_state" | "degraded_state" | "handler_unavailable" | "internal_error";
 
@@ -182,6 +170,139 @@ export interface ExternalVisionState {
   origin_valid?: boolean | null;
   origin_freshness?: Freshness;
   calibration?: OptiTrackCalibrationState | null;
+}
+
+export interface FlightDataAutoStop {
+  enabled?: boolean;
+  keep_running?: Array<string>;
+  last?: FlightDataAutoStopRun | null;
+}
+
+export interface FlightDataAutoStopRun {
+  at?: string | null;
+  stopped?: Array<string>;
+  kept?: Array<string>;
+  result?: string | null;
+  detail?: string | null;
+}
+
+export interface FlightDataDomainState {
+  source_label?: string | null;
+  source_timestamp?: string | null;
+  runtime_timestamp?: string;
+  freshness?: Freshness;
+  source_availability?: SourceAvailability;
+  degraded_reason?: string | null;
+  error_reason?: string | null;
+  latest?: Record<string, unknown>;
+  root?: string | null;
+  profile?: string | null;
+  flight?: FlightDataOpenFlight | null;
+  recording?: FlightDataRecording | null;
+  px4_link?: FlightDataPx4Link | null;
+  px4_log?: FlightDataPx4Log | null;
+  auto_stop?: FlightDataAutoStop | null;
+  storage?: FlightDataStorage | null;
+  flights?: Array<FlightSummary>;
+}
+
+export interface FlightDataOpenFlight {
+  id: string;
+  dir?: string | null;
+  started_at?: string | null;
+  start_reason?: string | null;
+  armed?: boolean | null;
+  in_air?: boolean | null;
+  takeoffs?: number;
+  airborne_seconds?: number;
+  missions?: Array<string>;
+  mission_active?: boolean | null;
+  mission_id?: string | null;
+  custom_operation_active?: boolean | null;
+  gripper_closed?: boolean | null;
+  cut_hold?: "mission" | "gripper_on_cable" | null;
+  flown?: boolean | null;
+}
+
+export interface FlightDataPx4Link {
+  connected?: boolean | null;
+  armed?: boolean | null;
+  in_air?: boolean | null;
+  landed_state?: string | null;
+  error?: string | null;
+}
+
+export interface FlightDataPx4Log {
+  state?: string;
+  blocking?: boolean;
+  file?: string | null;
+  flight_id?: string | null;
+  size_bytes?: number | null;
+  progress?: number | null;
+  eta_seconds?: number | null;
+  pending_count?: number | null;
+  last_staged?: Record<string, unknown> | null;
+  last_error?: string | null;
+  detail?: string | null;
+}
+
+export interface FlightDataRecording {
+  active?: boolean;
+  pid?: number | null;
+  bag_dir?: string | null;
+  size_bytes?: number | null;
+  topic_count?: number | null;
+  started_at?: string | null;
+  error?: string | null;
+}
+
+export interface FlightDataStorage {
+  used_bytes?: number | null;
+  budget_bytes?: number | null;
+  min_free_bytes?: number | null;
+  free_bytes?: number | null;
+}
+
+export interface FlightPx4Log {
+  file: string;
+  size?: number | null;
+  state?: string;
+}
+
+export interface FlightSegment {
+  kind: "ground" | "airborne" | "mission" | "custom_operation";
+  label: string;
+  start?: string | null;
+  end?: string | null;
+  duration_seconds?: number | null;
+  details?: Record<string, unknown>;
+}
+
+export interface FlightSummary {
+  id: string;
+  profile?: string | null;
+  date?: string | null;
+  path?: string | null;
+  started_at?: string | null;
+  start_reason?: string | null;
+  ended_at?: string | null;
+  end_reason?: string | null;
+  open?: boolean;
+  cut_off?: boolean;
+  flown?: boolean | null;
+  takeoffs?: number;
+  airborne_seconds?: number;
+  missions?: Array<string>;
+  custom_operations?: number;
+  px4_logs?: Array<FlightPx4Log>;
+  rosbag_size_bytes?: number | null;
+  size_bytes?: number | null;
+}
+
+export interface FlightTimelineEvent {
+  t?: string | null;
+  event: string;
+  fields?: Record<string, unknown>;
 }
 
 export type Freshness = "fresh" | "stale" | "unknown";
@@ -357,7 +478,7 @@ export interface OperatorEvent {
 
 export interface OperatorStatePatch {
   domain: DomainName;
-  state: SystemDomainState | VehicleDomainState | ControlDomainState | MissionDomainState | OperationDomainState | PerceptionDomainState | PowerlineDomainState | PayloadDomainState | ConfigurationDomainState | SimulationDomainState | RosbagDomainState | EventsDomainState | GenericDomainState;
+  state: SystemDomainState | VehicleDomainState | ControlDomainState | MissionDomainState | OperationDomainState | PerceptionDomainState | PowerlineDomainState | PayloadDomainState | ConfigurationDomainState | SimulationDomainState | FlightDataDomainState | EventsDomainState | GenericDomainState;
   patch_id?: string | null;
   generated_at?: string;
 }
@@ -376,7 +497,7 @@ export interface OperatorStateSnapshot {
   payload?: PayloadDomainState;
   configuration?: ConfigurationDomainState;
   simulation?: SimulationDomainState;
-  rosbag?: RosbagDomainState;
+  flight_data?: FlightDataDomainState;
   events?: EventsDomainState;
   command_results?: Array<CommandResultMessage>;
 }
@@ -590,24 +711,6 @@ export interface ProjectionPlane {
   normal?: Point3;
 }
 
-export interface Px4LogStaging {
-  enabled?: boolean;
-  state?: "disabled" | "idle" | "waiting_for_disarm" | "waiting_for_iii_stop" | "waiting_for_log_close" | "downloading" | "draining";
-  detail?: string | null;
-  directory?: string | null;
-  current_file?: string | null;
-  current_profile?: string | null;
-  current_size_bytes?: number | null;
-  progress?: number | null;
-  pending_count?: number | null;
-  staged_count?: number;
-  last_staged_file?: string | null;
-  last_staged_size_bytes?: number | null;
-  last_staged_at?: string | null;
-  last_error?: string | null;
-  last_error_at?: string | null;
-}
-
 export interface PylonEndpoint {
   id: number;
   x: number;
@@ -630,53 +733,6 @@ export interface PylonOverviewStatus {
 }
 
 export type RestartRequired = "none" | "node" | "runtime";
-
-export interface RosbagDomainState {
-  source_label?: string | null;
-  source_timestamp?: string | null;
-  runtime_timestamp?: string;
-  freshness?: Freshness;
-  source_availability?: SourceAvailability;
-  degraded_reason?: string | null;
-  error_reason?: string | null;
-  latest?: Record<string, unknown>;
-  recording?: boolean;
-  segment?: string | null;
-  recording_id?: string | null;
-  output_dir?: string | null;
-  storage_root?: string | null;
-  started_at?: string | null;
-  duration_seconds?: number | null;
-  start_reason?: string | null;
-  flight_id?: string | null;
-  airborne?: boolean | null;
-  mission_active?: boolean | null;
-  mission_id?: string | null;
-  custom_operation_active?: boolean | null;
-  topic_count?: number | null;
-  size_bytes?: number | null;
-  free_space_bytes?: number | null;
-  recording_error?: string | null;
-  recordings?: Array<RosbagRecording>;
-  px4_logs?: Px4LogStaging | null;
-}
-
-export interface RosbagRecording {
-  recording_id: string;
-  date: string;
-  segment: string;
-  path?: string | null;
-  state?: "finished" | "recording" | "incomplete";
-  started_at?: string | null;
-  start_reason?: string | null;
-  ended_at?: string | null;
-  end_reason?: string | null;
-  flight_id?: string | null;
-  mission_id?: string | null;
-  profile?: string | null;
-  topic_count?: number | null;
-  size_bytes?: number | null;
-}
 
 export interface SimulationDomainState {
   source_label?: string | null;
@@ -716,7 +772,6 @@ export interface SystemDomainState {
   active?: boolean | null;
   capabilities?: ProfileCapabilities | null;
   iii_state?: "running" | "stopped" | "transition" | "unknown";
-  auto_stop?: AutoStopState | null;
   log_session_id?: string | null;
   log_session_dir?: string | null;
 }
@@ -877,6 +932,13 @@ export interface ConfigurationManifest {
   generated_at?: string;
 }
 
+export interface FlightTimeline {
+  flight: FlightSummary;
+  events?: Array<FlightTimelineEvent>;
+  segments?: Array<FlightSegment>;
+  unreadable_lines?: number;
+}
+
 export interface MapState {
   source_label?: string | null;
   source_timestamp?: string | null;
@@ -928,7 +990,7 @@ export interface OperatorEvent {
 
 export interface OperatorStatePatch {
   domain: DomainName;
-  state: SystemDomainState | VehicleDomainState | ControlDomainState | MissionDomainState | OperationDomainState | PerceptionDomainState | PowerlineDomainState | PayloadDomainState | ConfigurationDomainState | SimulationDomainState | RosbagDomainState | EventsDomainState | GenericDomainState;
+  state: SystemDomainState | VehicleDomainState | ControlDomainState | MissionDomainState | OperationDomainState | PerceptionDomainState | PowerlineDomainState | PayloadDomainState | ConfigurationDomainState | SimulationDomainState | FlightDataDomainState | EventsDomainState | GenericDomainState;
   patch_id?: string | null;
   generated_at?: string;
 }
@@ -947,7 +1009,7 @@ export interface OperatorStateSnapshot {
   payload?: PayloadDomainState;
   configuration?: ConfigurationDomainState;
   simulation?: SimulationDomainState;
-  rosbag?: RosbagDomainState;
+  flight_data?: FlightDataDomainState;
   events?: EventsDomainState;
   command_results?: Array<CommandResultMessage>;
 }
@@ -991,6 +1053,7 @@ export const CONTRACT_MODEL_NAMES = [
   "ConfigurationApplyRequest",
   "ConfigurationApplyResponse",
   "ConfigurationManifest",
+  "FlightTimeline",
   "MapState",
   "OperatorEvent",
   "OperatorStatePatch",

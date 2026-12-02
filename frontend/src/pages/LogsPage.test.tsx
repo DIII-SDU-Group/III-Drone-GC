@@ -67,17 +67,17 @@ describe("LogsPage", () => {
     expect(logsClient.tail).toHaveBeenCalledWith("daemon", 200);
   });
 
-  it("shows the III session whose logs these are", async () => {
-    const withSession = state();
-    withSession.domains.system = {
+  it("shows the flight whose logs these are", async () => {
+    const withFlight = state();
+    withFlight.domains.system = {
       log_session_id: "2026-12-01_14-15-02Z",
-      log_session_dir: "/home/iii/ws/flight-data/real/logs/2026-12-01/2026-12-01_14-15-02Z",
+      log_session_dir: "/home/iii/ws/flight-data/real/2026-12-01/2026-12-01_14-15-02Z/logs",
     };
-    const { rerender } = render(<LogsPage state={withSession} logsClient={client()} />);
-    const session = await screen.findByText("2026-12-01_14-15-02Z");
-    expect(session).toHaveAttribute("title", "/home/iii/ws/flight-data/real/logs/2026-12-01/2026-12-01_14-15-02Z");
+    const { rerender } = render(<LogsPage state={withFlight} logsClient={client()} />);
+    const flight = await screen.findByText("2026-12-01_14-15-02Z");
+    expect(flight).toHaveAttribute("title", "/home/iii/ws/flight-data/real/2026-12-01/2026-12-01_14-15-02Z/logs");
     rerender(<LogsPage state={state()} logsClient={client()} />);
-    expect(screen.getByText(/III session:/)).toHaveTextContent("III session: none found");
+    expect(screen.getByText(/Flight:/)).toHaveTextContent("Flight: none found");
   });
 
   it("labels every line in all-logs view and filters history", async () => {

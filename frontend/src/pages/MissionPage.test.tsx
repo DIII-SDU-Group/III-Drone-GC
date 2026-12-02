@@ -113,7 +113,7 @@ function readyState(): RuntimeStoreState {
         latest: { capture_ready: true, capture_rejections: [], permissions: { mutating_commands_allowed: true, mutation_rejections: [] } },
       },
       payload: { charging_power: 0, freshness: "fresh", source_availability: "available", latest: {} },
-      rosbag: { recording: true, recording_id: "2026-12-01/inspection-production/2026-12-01_14-15-02Z", segment: "inspection-production", freshness: "fresh", source_availability: "available", latest: {} },
+      flight_data: { recording: { active: true }, freshness: "fresh", source_availability: "available", latest: {} },
       configuration: { freshness: "fresh", source_availability: "available", latest: {} },
       operation: { status: "idle", freshness: "fresh", source_availability: "available", latest: {} },
     },

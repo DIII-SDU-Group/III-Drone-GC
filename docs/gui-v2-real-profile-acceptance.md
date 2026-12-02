@@ -27,7 +27,7 @@ site, and staged test. Simulation evidence does not authorize field flight.
 | Operator laptop and browser | |
 | Operator network / subnet / firewall evidence | |
 | Weather, wind, temperature, visibility | |
-| Artifact directory and rosbag IDs | |
+| Artifact directory and flight IDs | |
 | Previous stage record | |
 
 ## Entry Gates
@@ -62,7 +62,7 @@ safety justification.
 
 | Stage | Scope and pass condition | Result | Record / signature |
 | --- | --- | --- | --- |
-| Bench | Real-profile identity, auth, discovery/manual fallback, configuration, logs, rosbag export, mapper/payload state, disconnect/reconnect, and all command rejection tests pass with propulsion inhibited. | | |
+| Bench | Real-profile identity, auth, discovery/manual fallback, configuration, logs, flight data export, mapper/payload state, disconnect/reconnect, and all command rejection tests pass with propulsion inhibited. | | |
 | Propeller-off | Arm/mode command path, RC takeover, Hold, mission activation rejection, gripper/latch signals, and runtime restart reconstruction pass without propellers. | | |
 | Restrained or tethered | If applicable, controlled thrust, Hold/Position takeover, link loss, mode-executor release, and landing/disarm behavior pass within the restraint envelope. | | |
 | Open-area | Manual preparation motions and mission activation from eligible/ineligible geometry pass away from conductors; recharge intent is observed but cable contact is not attempted unless the approved fixture permits it. | | |
@@ -143,12 +143,15 @@ safety justification.
   alert with prescribed action and recent command/mode context.
 - [ ] Safety pilot lands and disarms through the approved manual path. Mission
   landing/disarm is not interpreted as an unexpected takeover.
-- [ ] The flight recorder started a new recording at each segment change
-  (`manual`, the mission catalog id, back to `manual`) and closed the last one
-  after landing. Logs and rosbag export are complete.
-- [ ] After disarm the Flight data page shows the flight's PX4 log staged under
-  `/home/iii/ws/flight-data/real/px4-logs/<UTC date>/` with PX4's size, then
-  the backlog of older logs staged one by one (backlog count falls to 0).
+- [ ] The flight's segments on the Flight data page show ground, the airborne
+  stretch and the mission run; the flight was cut at the disarm (or held open
+  while the mission was active) and the next flight opened. Logs and
+  `iii flight-data pull` are complete.
+- [ ] After the cut the Flight data page shows "PX4 log still downloading"
+  with file, progress and time left, boot/start and a mission start are
+  refused with that message meanwhile, and the flight's PX4 log ends staged
+  under `/home/iii/ws/flight-data/real/<UTC date>/<flight id>/px4/` with PX4's
+  size; the back-fill of older logs then falls to 0.
 
 ## Required Artifacts
 
@@ -159,7 +162,7 @@ safety justification.
   `/perception/status`, `/powerline/status`, `/map/state`, and event history.
 - [ ] Runtime API, proxy, supervision, mission, maneuver, perception, payload,
   and PX4/QGroundControl logs for the full test window.
-- [ ] Inspection rosbag list, exported bag checksum, configuration/PX4 exports,
+- [ ] Inspection flight list, exported bag checksum, configuration/PX4 exports,
   and operator-network/firewall evidence.
 - [ ] Deviation log with owner, disposition, and link to corrective evidence.
 
@@ -182,7 +185,7 @@ gate.
    manual path. If latched, first follow the cable/latch recovery procedure.
 4. Stop the managed aircraft system only after fresh disarmed-and-landed state;
    leave `iii-runtime-api` online to retain evidence.
-5. Export logs, rosbag, configuration, PX4 parameters, and screenshots before
+5. Export flight data (logs, bag, PX4 log), configuration, PX4 parameters, and screenshots before
    restart. Record the failed gate and do not advance stages until disposition.
 
 ## Sign-Off

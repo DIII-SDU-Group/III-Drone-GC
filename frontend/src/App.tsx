@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 
 import { type RuntimeIdentity } from "./api/contracts";
 import { createPendingCommandTracker, createRuntimeCommandDispatcher, preventPendingCommandDuplicates, requireAuthoritativeRuntimeState } from "./api/commands";
+import { createFlightDataClient } from "./api/flightData";
 import { createRuntimeLogsClient } from "./api/logs";
 import { configuredProxyUrl, fetchProxyHealth } from "./api/runtimeProxy";
 import type { WebSocketMessage } from "./generated/contracts";
@@ -38,6 +39,10 @@ export function App() {
   );
   const logsClient = useMemo(
     () => createRuntimeLogsClient(proxyUrl, () => sessionToken),
+    [proxyUrl, sessionToken],
+  );
+  const flightDataClient = useMemo(
+    () => createFlightDataClient(proxyUrl, () => sessionToken),
     [proxyUrl, sessionToken],
   );
   const handleRuntimeConnected = useCallback(() => {
@@ -106,6 +111,7 @@ export function App() {
             mapState={runtimeState.domains.map}
             dispatchCommand={commandDispatcher}
             logsClient={logsClient}
+            flightDataClient={flightDataClient}
             onHold={handleGlobalHold}
             onCancelOperation={handleGlobalOperationCancel}
           />

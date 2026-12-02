@@ -10,6 +10,7 @@ import {
 import type { CommandResponse } from "../generated/contracts";
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import { runtimeProfile, type RuntimeStoreState } from "../state";
+import { AutoStopDetails, Px4LogDownloadBanner } from "./FlightDataPage";
 
 const RUNTIME_COMMANDS = {
   boot: "runtime.boot",
@@ -176,12 +177,13 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
             <dt>III</dt>
             <dd>{iiiStateLabel(state.domains.system?.iii_state)}</dd>
           </div>
-          <div>
-            <dt>Auto stop</dt>
-            <dd>{autoStopLabel(state.domains.system?.auto_stop)}</dd>
-          </div>
         </dl>
-        <AutoStopNotice autoStop={state.domains.system?.auto_stop} />
+        <Px4LogDownloadBanner flightData={state.domains.flight_data} />
+        {state.domains.flight_data?.auto_stop ? (
+          <AutoStopDetails autoStop={state.domains.flight_data.auto_stop} />
+        ) : (
+          <p className="control-hint">The system daemon&apos;s auto stop is unknown until its flight data status is read.</p>
+        )}
       </section>
 
       <section className="workflow-section">
@@ -271,8 +273,6 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
   );
 }
 
-type AutoStop = NonNullable<RuntimeStoreState["domains"]["system"]>["auto_stop"];
-
 function iiiStateLabel(value: string | null | undefined): string {
   switch (value) {
     case "running":
@@ -284,35 +284,6 @@ function iiiStateLabel(value: string | null | undefined): string {
     default:
       return "unknown";
   }
-}
-
-function autoStopLabel(autoStop: AutoStop): string {
-  switch (autoStop?.state) {
-    case undefined:
-      return "unknown";
-    case "disabled":
-      return "off for this profile";
-    case "pending":
-      return `stopping III at ${autoStop.stop_due_at ?? "soon"} (${autoStop.pending_reason ?? "after disarm"})`;
-    case "stopping":
-      return "stopping III";
-    default:
-      return "on: stops III after a flight once disarmed with no mission running";
-  }
-}
-
-// The last automatic stop: "III stopped automatically after disarm".
-function AutoStopNotice({ autoStop }: { autoStop: AutoStop }) {
-  if (!autoStop?.last_result || autoStop.last_result === "cancelled") return null;
-  const when = autoStop.last_at ? ` at ${autoStop.last_at}` : "";
-  if (autoStop.last_result === "failed") {
-    return <p className="control-reason" role="alert">{autoStop.last_detail ?? "The automatic III stop failed."}{when}</p>;
-  }
-  return (
-    <p className="control-hint" role="status">
-      III stopped automatically after disarm ({autoStop.last_reason ?? "auto stop"}){when}.
-    </p>
-  );
 }
 
 const INVENTORY_PAGE_SIZE = 10;
@@ -507,24 +478,16 @@ function parameterColdRestartDisabledReason(state: RuntimeStoreState): string | 
 }
 
 function commandResponseToResult(response: CommandResponse): CommandResult {
+  // A daemon refusal while the newest PX4 log downloads carries the file,
+  // the progress and the time left in its message.
   const message = response.rejection?.message ?? response.message ?? daemonResultSummary(response.result) ?? response.command_id;
-  const staging = px4LogStagingNote(response.result);
   return {
     id: response.request_id,
     severity: response.accepted ? "success" : "danger",
     title: response.accepted ? "Command accepted" : "Command rejected",
-    message: staging ? `${message} ${staging}` : message,
+    message,
     timestamp: response.timestamp,
   };
-}
-
-// A III start cancels a running PX4 log download rather than wait for it.
-function px4LogStagingNote(result: unknown): string | null {
-  if (!result || typeof result !== "object") return null;
-  const staging = (result as Record<string, unknown>).px4_log_staging;
-  if (!staging || typeof staging !== "object") return null;
-  const detail = (staging as Record<string, unknown>).detail;
-  return typeof detail === "string" ? detail : null;
 }
 
 function daemonResultSummary(result: unknown): string | null {

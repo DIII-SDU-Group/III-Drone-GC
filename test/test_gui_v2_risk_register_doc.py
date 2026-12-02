@@ -13,7 +13,7 @@ REQUIRED_RISKS = [
     "fused PX4/ROS fail-closed state",
     "required typed ROS health/status topics",
     "configuration manifest/snapshot semantics",
-    "rosbag recorder ownership/reconciliation/export",
+    "flight data ownership/recording/export",
     "map/perception geometry shaping and stale-source behavior",
     "all-logs/ROS-node log source model",
     "full-scope implementation size and incremental testability",

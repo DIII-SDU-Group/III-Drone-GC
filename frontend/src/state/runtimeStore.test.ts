@@ -30,7 +30,7 @@ function snapshot(): OperatorStateSnapshot {
     payload: { gripper_status: "open", charger_status: "idle", freshness: "fresh" },
     configuration: { active_snapshot_id: "default", pending_edits: false, freshness: "fresh" },
     simulation: { profile: "sim", px4_gazebo_status: "running", freshness: "fresh" },
-    rosbag: { recording: false, freshness: "fresh" },
+    flight_data: { recording: { active: false }, freshness: "fresh" },
     events: {
       freshness: "fresh",
       recent_events: [
@@ -56,7 +56,7 @@ describe("runtimeStoreReducer", () => {
     expect(state.domains.vehicle?.nav_state).toBe("hold");
     expect(state.domains.configuration?.active_snapshot_id).toBe("default");
     expect(state.domains.map?.frame?.reference_source).toBe("stored_overview");
-    expect(state.domains.rosbag?.recording).toBe(false);
+    expect(state.domains.flight_data?.recording?.active).toBe(false);
     expect(state.connection.connected).toBe(true);
     expect(canQueueCommand(state)).toBe(true);
   });

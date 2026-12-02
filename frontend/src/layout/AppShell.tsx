@@ -1,6 +1,5 @@
 import {
   Activity,
-  BatteryCharging,
   Boxes,
   Database,
   Gauge,
@@ -26,11 +25,13 @@ import {
   type ToastMessage,
 } from "../components";
 import type { RuntimeCommandDispatcher } from "../api/commands";
+import type { FlightDataClient } from "../api/flightData";
 import type { RuntimeLogsClient } from "../api/logs";
 import type { CommandResponse, CommandResultMessage, MapState } from "../generated/contracts";
 import {
   ConfigurationPage,
   Dashboard,
+  FlightDataPage,
   FlightPage,
   LogsPage,
   MapPage,
@@ -38,13 +39,13 @@ import {
   OperationsPage,
   PayloadPage,
   PerceptionPage,
-  RosbagsPage,
   RuntimePage,
 } from "../pages";
 import { flightDisabledReason } from "../pages/FlightPage";
 import { operationCancelDisabledReason } from "../pages/OperationsPage";
 import { initialRuntimeStoreState, profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
-import { formatBytes } from "../format/bytes";
+import { flightDataStatusSummary, px4LogBlocking } from "../format/flightData";
+import { Px4LogDownloadBanner } from "../pages/FlightDataPage";
 
 export type AppPage =
   | "mission"
@@ -55,7 +56,7 @@ export type AppPage =
   | "payload"
   | "perception"
   | "configuration"
-  | "rosbags"
+  | "flight-data"
   | "logs"
   | "map";
 
@@ -66,6 +67,7 @@ export type AppShellProps = {
   onHold: () => Promise<CommandResponse>;
   onCancelOperation: () => Promise<CommandResponse>;
   logsClient?: RuntimeLogsClient;
+  flightDataClient?: FlightDataClient;
 };
 
 const pages: Array<{ id: AppPage; label: string; icon: typeof LayoutDashboard }> = [
@@ -74,7 +76,7 @@ const pages: Array<{ id: AppPage; label: string; icon: typeof LayoutDashboard }>
   { id: "payload", label: "Payload", icon: Package },
   { id: "perception", label: "Perception", icon: RadioTower },
   { id: "configuration", label: "Configuration", icon: SlidersHorizontal },
-  { id: "rosbags", label: "Flight data", icon: Database },
+  { id: "flight-data", label: "Flight data", icon: Database },
   { id: "logs", label: "Logs", icon: ScrollText },
   { id: "map", label: "Map", icon: Map },
   { id: "flight", label: "Flight", icon: Plane },
@@ -89,6 +91,7 @@ export function AppShell({
   onHold,
   onCancelOperation,
   logsClient,
+  flightDataClient,
 }: AppShellProps) {
   const [activePage, setActivePage] = useState<AppPage>("dashboard");
   const [configurationHasPendingEdits, setConfigurationHasPendingEdits] = useState(false);
@@ -182,6 +185,7 @@ export function AppShell({
             onAcknowledge={() => acknowledgeAlert(activeAlert.id)}
           />
         ) : null}
+        {currentPage.id !== "flight-data" ? <Px4LogDownloadBanner flightData={state.domains.flight_data} /> : null}
         {pendingCommand ? (
           <section className="command-transition" role="status">
             <strong>{pendingCommand.status === "accepted" ? "Command accepted" : "Command running"}</strong>
@@ -211,7 +215,7 @@ export function AppShell({
             onOpenRuntime={() => requestPageChange("runtime")}
           />
         ) : null}
-        {currentPage.id === "rosbags" ? <RosbagsPage state={state} /> : null}
+        {currentPage.id === "flight-data" ? <FlightDataPage state={state} flightDataClient={flightDataClient} /> : null}
         {currentPage.id === "logs" ? <LogsPage state={state} authenticated={state.connection.connected} logsClient={logsClient} /> : null}
         {currentPage.id === "map" ? <MapPage mapState={mapState} /> : null}
         {currentPage.id !== "mission" && currentPage.id !== "dashboard" &&
@@ -221,7 +225,7 @@ export function AppShell({
         currentPage.id !== "payload" &&
         currentPage.id !== "perception" &&
         currentPage.id !== "configuration" &&
-        currentPage.id !== "rosbags" &&
+        currentPage.id !== "flight-data" &&
         currentPage.id !== "logs" &&
         currentPage.id !== "map" ? (
           <PlaceholderPage page={currentPage.id} />
@@ -336,10 +340,11 @@ export function StatusBar({ state, configurationHasPendingEdits = false, onNavig
         onClick={() => onNavigate("configuration")}
       />
       <StatusButton
-        icon={BatteryCharging}
-        label="Rosbag"
-        value={summary.rosbag}
-        onClick={() => onNavigate("rosbags")}
+        icon={Database}
+        label="Flight data"
+        value={summary.flightData}
+        onClick={() => onNavigate("flight-data")}
+        alert={px4LogBlocking(state.domains.flight_data)}
       />
       <StatusButton icon={XCircle} label="Health" value={summary.health} onClick={() => onNavigate("logs")} />
       <div className="status-actions">
@@ -365,11 +370,12 @@ type StatusButtonProps = {
   label: string;
   value: string;
   onClick: () => void;
+  alert?: boolean;
 };
 
-function StatusButton({ icon: Icon, label, value, onClick }: StatusButtonProps) {
+function StatusButton({ icon: Icon, label, value, onClick, alert = false }: StatusButtonProps) {
   return (
-    <button type="button" className="status-item" onClick={onClick}>
+    <button type="button" className={alert ? "status-item status-item--alert" : "status-item"} onClick={onClick}>
       <Icon aria-hidden="true" size={16} />
       <span>{label}</span>
       <strong>{value}</strong>
@@ -392,12 +398,11 @@ function statusSummary(state: RuntimeStoreState, configurationHasPendingEdits = 
   const operation = state.domains.operation;
   const mission = state.domains.mission;
   const configuration = state.domains.configuration;
-  const rosbag = state.domains.rosbag;
   const warningCount = state.events.filter((event) => event.severity === "warning" || event.severity === "critical")
     .length;
 
   return {
-    runtime: state.connection.connected ? runtimeSummary(system) : "disconnected",
+    runtime: state.connection.connected ? runtimeSummary(system, state.domains.flight_data) : "disconnected",
     vehicle: [
       batteryLabel(vehicle?.battery_remaining),
       armedLabel(vehicle?.armed),
@@ -410,7 +415,7 @@ function statusSummary(state: RuntimeStoreState, configurationHasPendingEdits = 
     configuration: configurationHasPendingEdits || configuration?.pending_edits
       ? "pending edits"
       : "unchanged",
-    rosbag: rosbagSummary(rosbag),
+    flightData: flightDataStatusSummary(state.domains.flight_data),
     health: warningCount > 0 ? `${warningCount} warning` : "nominal",
   };
 }
@@ -468,7 +473,7 @@ function operationalAlerts(state: RuntimeStoreState): OperationalAlert[] {
 function pageForCommand(commandId: string): AppPage {
   if (commandId.startsWith("mission.")) return "mission";
   if (commandId.startsWith("perception.") || commandId.startsWith("powerline.") || commandId.startsWith("pylon.")) return "perception";
-  if (commandId.startsWith("rosbag.")) return "rosbags";
+  if (commandId.startsWith("flight_data.")) return "flight-data";
   if (commandId.startsWith("configuration.")) return "configuration";
   if (commandId.startsWith("runtime.")) return "runtime";
   if (commandId.startsWith("custom_operation.")) return "operations";
@@ -485,7 +490,7 @@ function pageForEvent(domain?: string | null, commandId?: string | null): AppPag
     powerline: "perception",
     payload: "payload",
     configuration: "configuration",
-    rosbag: "rosbags",
+    flight_data: "flight-data",
     system: "runtime",
     vehicle: "flight",
     control: "flight",
@@ -516,25 +521,6 @@ function batteryLabel(remaining?: number | null): string {
   return `${Math.round(percent)}%`;
 }
 
-function rosbagSummary(rosbag: RuntimeStoreState["domains"]["rosbag"]): string {
-  if (!rosbag) return "unknown";
-  if (rosbag.recording_error) return `error: ${rosbag.recording_error}`;
-  if (!rosbag.recording) return `idle / ${formatBytes(rosbag.free_space_bytes, "space unknown")} free`;
-  return [
-    `REC ${rosbag.segment ?? "unknown"}`,
-    formatDuration(rosbag.duration_seconds),
-    formatBytes(rosbag.size_bytes, "space unknown"),
-    `${formatBytes(rosbag.free_space_bytes, "space unknown")} free`,
-  ].join(" / ");
-}
-
-function formatDuration(seconds?: number | null): string {
-  if (seconds === undefined || seconds === null) return "duration unknown";
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.floor(seconds % 60);
-  return `${minutes}:${String(remainder).padStart(2, "0")}`;
-}
-
 function missionSummary(mission: RuntimeStoreState["domains"]["mission"]): string {
   const activeMode = mission?.modes?.find((mode) => mode.active || mode.tree_running);
   const activeIntent = mission?.intents?.find((intent) =>
@@ -544,12 +530,14 @@ function missionSummary(mission: RuntimeStoreState["domains"]["mission"]): strin
   return activeIntent ? `${phase} / ${activeIntent.label}: ${intentLifecycleLabel(activeIntent.lifecycle ?? "cleared")}` : phase;
 }
 
-function runtimeSummary(system: RuntimeStoreState["domains"]["system"]): string {
+function runtimeSummary(
+  system: RuntimeStoreState["domains"]["system"],
+  flightData: RuntimeStoreState["domains"]["flight_data"],
+): string {
   const base = `${system?.api_state ?? "api"} / ${system?.daemon_state ?? "daemon"}`;
-  const autoStop = system?.auto_stop;
-  if (autoStop?.state === "pending") return `${base} / III auto stop pending`;
-  if (autoStop?.state === "stopping") return `${base} / III stopping automatically`;
-  if (system?.iii_state === "stopped" && autoStop?.last_result === "stopped") return `${base} / III stopped after disarm`;
+  if (px4LogBlocking(flightData)) return `${base} / waiting for the PX4 log`;
+  const lastAutoStop = flightData?.auto_stop?.last;
+  if (system?.iii_state === "stopped" && lastAutoStop?.result === "stopped") return `${base} / III stopped after the flight`;
   if (system?.iii_state && system.iii_state !== "unknown") return `${base} / III ${system.iii_state}`;
   return base;
 }
@@ -585,8 +573,9 @@ function pageModeLabel(page: AppPage, state: RuntimeStoreState): string {
       return state.domains.perception?.pl_mapper_state ?? state.domains.powerline?.live_perception_status ?? "perception unknown";
     case "configuration":
       return state.domains.configuration?.pending_edits ? "pending edits" : "clean";
-    case "rosbags":
-      return state.domains.rosbag?.recording ? "recording" : "idle";
+    case "flight-data":
+      if (px4LogBlocking(state.domains.flight_data)) return "PX4 log downloading";
+      return state.domains.flight_data?.recording?.active ? "recording" : "not recording";
     case "logs":
       return state.connection.connected ? "runtime logs" : "logs unavailable";
     case "map":

@@ -85,7 +85,7 @@ function dashboardCategories(
   const powerline = state.domains.powerline;
   const payload = state.domains.payload;
   const configuration = state.domains.configuration;
-  const rosbag = state.domains.rosbag;
+  const flightData = state.domains.flight_data;
   // A profile without perception or payload (opti_track) has nothing to show
   // there; an aircraft positioning from motion capture shows that instead.
   const perceptionAbsent = Boolean(profileSurfaceUnavailableReason(state, "perception"));
@@ -157,12 +157,12 @@ function dashboardCategories(
       ],
     },
     {
-      title: "Rosbag",
-      status: domainStatus(rosbag),
+      title: "Flight data",
+      status: domainStatus(flightData),
       rows: [
-        { label: "Recording", value: rosbag?.recording ? "yes" : "no" },
-        { label: "Segment", value: rosbag?.segment ?? "none" },
-        { label: "Size", value: rosbag?.size_bytes != null ? `${rosbag.size_bytes} bytes` : "unknown" },
+        { label: "Flight", value: flightData?.flight?.id ?? "none" },
+        { label: "Recording", value: flightData?.recording?.active ? "yes" : "no" },
+        { label: "PX4 log", value: flightData?.px4_log?.blocking ? "downloading (blocking)" : flightData?.px4_log?.state ?? "unknown" },
       ],
     },
     {

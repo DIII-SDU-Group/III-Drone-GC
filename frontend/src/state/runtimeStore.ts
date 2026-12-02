@@ -4,6 +4,7 @@ import type {
   ControlDomainState,
   DomainName,
   EventsDomainState,
+  FlightDataDomainState,
   MissionDomainState,
   MapState,
   OperatorEvent,
@@ -12,7 +13,6 @@ import type {
   PayloadDomainState,
   PerceptionDomainState,
   PowerlineDomainState,
-  RosbagDomainState,
   SimulationDomainState,
   SystemDomainState,
   VehicleDomainState,
@@ -31,7 +31,7 @@ export const RUNTIME_DOMAIN_NAMES = [
   "payload",
   "configuration",
   "simulation",
-  "rosbag",
+  "flight_data",
   "events",
 ] as const satisfies readonly DomainName[];
 
@@ -49,7 +49,7 @@ export type RuntimeDomains = {
   payload?: PayloadDomainState;
   configuration?: ConfigurationDomainState;
   simulation?: SimulationDomainState;
-  rosbag?: RosbagDomainState;
+  flight_data?: FlightDataDomainState;
   events?: EventsDomainState;
 };
 
@@ -301,7 +301,7 @@ function pickDomains(snapshot: OperatorStateSnapshot): RuntimeDomains {
     payload: snapshot.payload,
     configuration: snapshot.configuration,
     simulation: snapshot.simulation,
-    rosbag: snapshot.rosbag,
+    flight_data: snapshot.flight_data,
     events: snapshot.events,
   };
 }

@@ -589,45 +589,45 @@ Candidate additions for GUI v2:
   - Support follow, search/filter, and downloading/exporting the current view.
   - Use REST for log source listing, historical chunks/tail, and downloads.
   - Use WebSocket for live/follow log streaming.
-  - The sources are those of the active III log session
-    (`flight-data/<profile>/logs/<UTC date>/<session id>/`); show its session
-    id (the system domain's `log_session_id`).
+  - The sources are those of the open flight's logs
+    (`flight-data/<profile>/<UTC date>/<flight id>/logs/`: each node's
+    `output.log` and the journals); show the flight id (the system domain's
+    `log_session_id`).
 - Flight data (the `Flight data` page):
-  - All flight data on the runtime host lives in one tree per runtime profile,
-    mirroring the ground computer's `flight-data/`:
-    `/home/iii/ws/flight-data/<profile>/{rosbags,px4-logs,logs}`. The profile
-    (`sim`, `hil`, `opti_track`, `real`) is always the runtime's own; in SIM
-    `/home/iii/ws` is the host checkout, so SIM data lands in its
-    `flight-data/sim/`.
-  - The Mission package's rosbag recorder records every flight by itself, like
-    normal logging: one recording per flight segment (`manual`,
-    `custom-operation` or the mission catalog id), a new recording at every
-    segment change, stored as
-    `<artifact_root>/<YYYY-MM-DD>/<segment>/<YYYY-MM-DD_HH-MM-SSZ>/` with a
-    `segment.yaml`; `artifact_root` is the profile's `rosbags/` directory.
-  - Recordings are never started or stopped from the GUI, the runtime API or
-    any other client; there are no rosbag start/stop commands.
-  - Show the recorder status continuously: recording or idle, segment,
-    recording ID, start time and running duration, start reason, flight ID,
-    airborne / mission / custom-operation state, topic count, size, free space
-    and any recorder error.
-  - List the recordings grouped by date, then segment, newest first, each with
-    its start/end time and reasons, state (finished, recording, incomplete) and
-    size.
-  - Recordings are copied off the runtime host with `iii rosbag pull`.
-  - PX4 log staging: only while the aircraft is disarmed and III is stopped
-    (on entering that state, and once on connecting to PX4 in it) the runtime
-    API downloads, newest first, every closed PX4 log not staged anywhere in
-    the flight-data tree to `<profile>/px4-logs/<UTC date>/<UTC start>Z.ulg`
-    (named like `iii px4 log pull`), never within 10 s of an arm or III state
-    change; arming or III starting cancels a download. The profile comes from
-    evidence: this runtime's session, else the flight recordings made during
-    the log, else `unknown`. Show the stager's state (idle, waiting for the
-    aircraft to disarm, waiting for III to stop, waiting, downloading with
-    file, profile and progress, waiting for PX4 to finish a cancelled
-    download), the backlog (logs waiting, logs
-    staged since the runtime started), the last staged log with size and time,
-    the log folder and any error. The state is `px4_logs` in the rosbag domain.
+  - Flight data is owned by the system daemon on the runtime host (the
+    workspace's `docs/flight-data.md`): a flight runs from III boot, or the
+    previous cut, to the next cut; the daemon records one bag per flight,
+    keeps the III logs in it, downloads PX4's logs into it, stops III after a
+    flight on `real` and `opti_track` (auto stop) and applies the retention.
+    The tree is `/home/iii/ws/flight-data/<profile>/<UTC date>/<flight id>/`
+    (`flight.yaml`, `timeline.jsonl`, `rosbag/`, `px4/`, `logs/`), mirrored to
+    the ground computer's `flight-data/` by `iii flight-data pull`.
+  - Nothing is started or stopped from the GUI; the state is the
+    `flight_data` domain (the daemon's status plus the flights).
+  - PX4 log download, shown prominently: state, file, progress, time left and
+    the back-fill remaining, the last staged log and any error, and the PX4
+    link. While the log PX4 closed at the last cut downloads
+    (`px4_log.blocking`), a "PX4 log still downloading" banner names the file,
+    progress and time left on every page and the status bar's Flight data
+    item turns red: boot, start, restart, shutdown, deploys, a mission start
+    and a PX4 parameter baseline wait for it (the daemon and the runtime
+    refuse them with that message). Flight commands are never refused for it.
+  - Open flight: id, since (and why it opened), armed / in air, takeoffs and
+    airborne time, the active mission, the missions run, a custom operation,
+    and what holds the flight open through a disarm (a mission, or the gripper
+    closed on the cable).
+  - Recording: active, since, size, topics, the bag folder and any error.
+  - Auto stop: on or off for the profile, the nodes kept running, and the last
+    auto stop (when, result, what it stopped and kept).
+  - Storage: used of the budget, free, and the free space kept.
+  - Flights, newest first, with start, length, airborne time, missions, the
+    PX4 logs' state and size; not-flown flights (no takeoff) are greyed and
+    badged, the open and cut-off flights are badged.
+  - A flight's details (`GET /flight-data/flights/{id}/timeline`): its record
+    and its segments on one time axis and as a table: ground before the first
+    arm, each airborne stretch, each mission run (with its result) and each
+    custom operation; a stretch still running in the open flight has no end.
+    The raw timeline events are listed below.
 - Event log:
   - Command requests.
   - Accepted/rejected actions.
@@ -1116,7 +1116,7 @@ Acceptance criteria:
 - Dedicated pages exist for Runtime, Flight, Operations, Payload, Perception,
   Configuration, Flight data, Logs, and Map.
 - Global bottom status bar is visible on every page.
-- Global status bar shows compact runtime/PX4/control/config/rosbag/health
+- Global status bar shows compact runtime/PX4/control/config/flight data/health
   state.
 - Global status bar exposes one-click Hold when command transport is available.
 - Global status bar exposes one-click custom operation cancel when a custom
@@ -1192,7 +1192,7 @@ Simulation acceptance:
 - Validate and start each supported custom operation form where safe in sim.
 - Cancel active custom operation from global status bar.
 - Use global Hold from any page and observe reconciliation.
-- Run gripper, perception, powerline overview, parameter, rosbag, and log
+- Run gripper, perception, powerline overview, parameter, flight data, and log
   workflows.
 - Verify map projections show drone/conductor/target/trajectory state from ROS
   runtime sources only.
@@ -1256,10 +1256,12 @@ Parity acceptance:
   - Constant/static restart-required metadata must be exposed.
   - Snapshot/default/unsaved/non-default semantics must be implemented
     consistently.
-- Rosbag recorder:
-  - The recorder node records every flight by itself and reports its status
-    (segment, start reason, flight ID, storage) through its status service;
-    the runtime API reports that status and lists the recordings.
+- Flight data:
+  - The system daemon records every flight by itself and reports its flight
+    data status (open flight, recording, PX4 link, PX4 log download, auto stop,
+    storage); the runtime API publishes it with the flights read from the
+    tree and gates a mission start and a PX4 parameter baseline on the PX4 log
+    download.
 - Map/perception data shaping:
   - Runtime API must transform ROS TF/perception/powerline data into compact
     frontend-friendly geometry.
@@ -1350,7 +1352,8 @@ Dedicated pages:
 - `Perception`: PL mapper controls, powerline overview update, and perception
   diagnostics.
 - `Configuration`: structured parameter editor and snapshots.
-- `Flight data`: flight recorder status, PX4 log staging and recordings.
+- `Flight data`: the open flight, recording, PX4 log download, auto stop,
+  storage, the flights and a flight's segment timeline.
 - `Logs`: all logs and source-specific logs.
 - `Map`: full map/perception visualization.
 - `Mission`: manual-preparation status, fixed inspection activation, recharge
@@ -1362,8 +1365,8 @@ engineering/commissioning. Mission is the normal field workflow surface.
 A compressed global status bar is visible at the bottom of every page. It shows
 the most important overall diagnostics in compact form, such as runtime/API
 connection, PX4 fused state, armed/in-air/mode, control owner, active operation
-or mission, major health/degraded indicators, config badge, rosbag state, and
-critical warnings.
+or mission, major health/degraded indicators, config badge, flight data state
+(recording, or a PX4 log still downloading), and critical warnings.
 When a custom operation is active, the global status bar shows it and includes a
 one-click cancel button so cancellation is available from any page.
 The global status bar also includes a one-click Hold button that immediately
@@ -1385,7 +1388,7 @@ The global status bar is interactive:
 - PX4/control-owner items navigate to the Flight page.
 - Active operation items navigate to the Operations page.
 - Configuration badges navigate to the Configuration page.
-- Rosbag state navigates to the Flight data page.
+- Flight data state navigates to the Flight data page.
 - Health/warning items open details or navigate to the relevant diagnostics/logs.
 
 Runtime status summary belongs on the main dashboard.
@@ -1399,11 +1402,14 @@ system controls:
 - daemon-managed service list and status.
 - service start/stop/restart controls where supported.
 - runtime profile information.
-- III's state (running, stopped, starting or stopping) and the automatic III
-  stop after a flight (the system domain's `iii_state` and `auto_stop`): on or
-  off for the profile, a pending stop with its reason, and the last automatic
-  stop ("III stopped automatically after disarm"); the status bar's Runtime
-  item shows the same. A start that cancelled a PX4 log download says so.
+- III's state (running, stopped, starting or stopping; the system domain's
+  `iii_state`) and the system daemon's auto stop after a flight (the flight
+  data domain's `auto_stop`): on or off for the profile, the nodes kept
+  running and the last auto stop with what it stopped and kept; the status
+  bar's Runtime item says "III stopped after the flight". While the newest
+  PX4 log downloads the page shows the "PX4 log still downloading" banner and
+  a refused boot/start/restart/shutdown shows the daemon's message (file,
+  progress, time left).
 - links or entry points into relevant logs.
 
 Runtime control confirmation:

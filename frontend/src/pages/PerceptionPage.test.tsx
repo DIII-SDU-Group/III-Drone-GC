@@ -77,8 +77,26 @@ describe("PerceptionPage", () => {
     expect(screen.getByText("Stored overview loaded")).toBeInTheDocument();
     expect(screen.getAllByText("available").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Line count: 4")).toBeInTheDocument();
-    const projection = screen.getByRole("img", { name: "powerline_orthogonal map" });
+    // No power line yet: the projection is the top-down world x/y view.
+    const projection = screen.getByRole("img", { name: "top_down map" });
     expect(projection).toBeInTheDocument();
+    expect(projection).toHaveTextContent("World x (m)");
+    expect(projection).toHaveTextContent("World y (m)");
+    expect(projection).not.toHaveTextContent("Lateral offset");
+  });
+
+  it("draws the power-line projection with lateral and vertical offsets once a power line exists", () => {
+    const withPowerline = state();
+    withPowerline.domains.map = {
+      freshness: "fresh",
+      source_availability: "available",
+      active_projection: "powerline_orthogonal",
+      frame: { status: "available", reference_source: "live_perception", projection: "powerline_orthogonal" },
+      live_conductors: [{ conductor_id: "live-a", source: "live_perception", source_status: "available", points: [{ x: 1, y: 5 }] }],
+    };
+    render(<PerceptionPage state={withPowerline} dispatchCommand={vi.fn()} />);
+
+    const projection = screen.getByRole("img", { name: "powerline_orthogonal map" });
     expect(projection).toHaveTextContent("Lateral offset (m)");
     expect(projection).toHaveTextContent("Vertical offset (m)");
   });
@@ -89,7 +107,7 @@ describe("PerceptionPage", () => {
 
     render(<PerceptionPage state={disconnected} dispatchCommand={vi.fn()} />);
 
-    const projection = screen.getByRole("img", { name: "powerline_orthogonal map" });
+    const projection = screen.getByRole("img", { name: "top_down map" });
     expect(projection.closest("figure")).toHaveClass("map-view--stale");
     expect(projection.closest("figure")).toHaveTextContent("STALE");
   });

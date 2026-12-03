@@ -597,31 +597,36 @@ Candidate additions for GUI v2:
   - Flight data is owned by the system daemon on the runtime host (the
     workspace's `docs/flight-data.md`): a flight runs from III boot, or the
     previous cut, to the next cut; the daemon records one bag per flight,
-    keeps the III logs in it, downloads PX4's logs into it, stops III after a
-    flight on `real` and `opti_track` (auto stop) and applies the retention.
+    keeps the III logs in it, lists PX4's logs at each cut (each flight's
+    logs stay on PX4's SD card until `iii flight-data pull` downloads them)
+    and applies the retention. III keeps running after landing.
     The tree is `/home/iii/ws/flight-data/<profile>/<UTC date>/<flight id>/`
     (`flight.yaml`, `timeline.jsonl`, `rosbag/`, `px4/`, `logs/`), mirrored to
     the ground computer's `flight-data/` by `iii flight-data pull`.
-  - Nothing is started or stopped from the GUI; the state is the
-    `flight_data` domain (the daemon's status plus the flights).
-  - PX4 log download, shown prominently: state, file, progress, time left and
-    the back-fill remaining, the last staged log and any error, and the PX4
-    link. While the log PX4 closed at the last cut downloads
-    (`px4_log.blocking`), a "PX4 log still downloading" banner names the file,
-    progress and time left on every page and the status bar's Flight data
-    item turns red: boot, start, restart, shutdown, deploys, a mission start
-    and a PX4 parameter baseline wait for it (the daemon and the runtime
-    refuse them with that message). Flight commands are never refused for it.
+  - Nothing is started, stopped or downloaded from the GUI; the state is the
+    `flight_data` domain (the daemon's status plus the flights). The page
+    points the operator to `iii flight-data pull --latest` / `--all`.
+  - PX4 logs: state, the logs still on PX4 (count and size), the missing
+    ones, the logs outside every flight, the current download (file, flight,
+    progress, time left), the pull request's progress (done/total), PX4's SD
+    card free space when known, the arming check, the last listing and the
+    last pulled log, errors and the PX4 link. PX4's log rotation `warning`
+    (with the logs at risk) is shown with warning styling. While a download
+    runs (`px4_log.blocking`), a "PX4 log download in progress: arming is
+    refused" banner names the file, progress and time left on every page and
+    the status bar's Flight data item turns red: III's PX4 arming check
+    refuses arming (QGroundControl may show only a generic arming check
+    failure), and boot, start, restart, shutdown, deploys, a mission start and
+    a PX4 parameter baseline are refused with the daemon's message.
   - Open flight: id, since (and why it opened), armed / in air, takeoffs and
     airborne time, the active mission, the missions run, a custom operation,
     and what holds the flight open through a disarm (a mission, or the gripper
     closed on the cable).
   - Recording: active, since, size, topics, the bag folder and any error.
-  - Auto stop: on or off for the profile, the nodes kept running, and the last
-    auto stop (when, result, what it stopped and kept).
   - Storage: used of the budget, free, and the free space kept.
   - Flights, newest first, with start, length, airborne time, missions, the
-    PX4 logs' state and size; not-flown flights (no takeoff) are greyed and
+    PX4 logs' state (on PX4, downloading, pulled, missing; older records'
+    pending and staged read as on PX4 and pulled) and size; not-flown flights (no takeoff) are greyed and
     badged, the open and cut-off flights are badged.
   - A flight's details (`GET /flight-data/flights/{id}/timeline`): its record
     and its segments on one time axis and as a table: ground before the first
@@ -1258,8 +1263,7 @@ Parity acceptance:
     consistently.
 - Flight data:
   - The system daemon records every flight by itself and reports its flight
-    data status (open flight, recording, PX4 link, PX4 log download, auto stop,
-    storage); the runtime API publishes it with the flights read from the
+    data status (open flight, recording, PX4 link, PX4 logs, storage); the runtime API publishes it with the flights read from the
     tree and gates a mission start and a PX4 parameter baseline on the PX4 log
     download.
 - Map/perception data shaping:
@@ -1352,8 +1356,8 @@ Dedicated pages:
 - `Perception`: PL mapper controls, powerline overview update, and perception
   diagnostics.
 - `Configuration`: structured parameter editor and snapshots.
-- `Flight data`: the open flight, recording, PX4 log download, auto stop,
-  storage, the flights and a flight's segment timeline.
+- `Flight data`: the open flight, recording, PX4 logs, storage, the flights
+  and a flight's segment timeline.
 - `Logs`: all logs and source-specific logs.
 - `Map`: full map/perception visualization.
 - `Mission`: manual-preparation status, fixed inspection activation, recharge
@@ -1366,7 +1370,7 @@ A compressed global status bar is visible at the bottom of every page. It shows
 the most important overall diagnostics in compact form, such as runtime/API
 connection, PX4 fused state, armed/in-air/mode, control owner, active operation
 or mission, major health/degraded indicators, config badge, flight data state
-(recording, or a PX4 log still downloading), and critical warnings.
+(recording, or a PX4 log download in progress), and critical warnings.
 When a custom operation is active, the global status bar shows it and includes a
 one-click cancel button so cancellation is available from any page.
 The global status bar also includes a one-click Hold button that immediately
@@ -1403,13 +1407,9 @@ system controls:
 - service start/stop/restart controls where supported.
 - runtime profile information.
 - III's state (running, stopped, starting or stopping; the system domain's
-  `iii_state`) and the system daemon's auto stop after a flight (the flight
-  data domain's `auto_stop`): on or off for the profile, the nodes kept
-  running and the last auto stop with what it stopped and kept; the status
-  bar's Runtime item says "III stopped after the flight". While the newest
-  PX4 log downloads the page shows the "PX4 log still downloading" banner and
-  a refused boot/start/restart/shutdown shows the daemon's message (file,
-  progress, time left).
+  `iii_state`). While a PX4 log downloads the page shows the "PX4 log
+  download in progress" banner and a refused boot/start/restart/shutdown
+  shows the daemon's message (file, progress, time left).
 - links or entry points into relevant logs.
 
 Runtime control confirmation:

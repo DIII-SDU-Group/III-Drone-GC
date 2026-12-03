@@ -172,20 +172,6 @@ export interface ExternalVisionState {
   calibration?: OptiTrackCalibrationState | null;
 }
 
-export interface FlightDataAutoStop {
-  enabled?: boolean;
-  keep_running?: Array<string>;
-  last?: FlightDataAutoStopRun | null;
-}
-
-export interface FlightDataAutoStopRun {
-  at?: string | null;
-  stopped?: Array<string>;
-  kept?: Array<string>;
-  result?: string | null;
-  detail?: string | null;
-}
-
 export interface FlightDataDomainState {
   source_label?: string | null;
   source_timestamp?: string | null;
@@ -201,7 +187,6 @@ export interface FlightDataDomainState {
   recording?: FlightDataRecording | null;
   px4_link?: FlightDataPx4Link | null;
   px4_log?: FlightDataPx4Log | null;
-  auto_stop?: FlightDataAutoStop | null;
   storage?: FlightDataStorage | null;
   flights?: Array<FlightSummary>;
 }
@@ -241,9 +226,40 @@ export interface FlightDataPx4Log {
   progress?: number | null;
   eta_seconds?: number | null;
   pending_count?: number | null;
-  last_staged?: Record<string, unknown> | null;
+  pending_bytes?: number | null;
+  missing_count?: number | null;
+  unattributed_count?: number | null;
+  request?: FlightDataPx4LogRequest | null;
+  sd_card?: FlightDataPx4SdCard | null;
+  at_risk?: Array<Record<string, unknown>>;
+  warning?: string | null;
+  last_listed_at?: string | null;
+  last_pulled?: Record<string, unknown> | null;
+  arming_lock?: Record<string, unknown> | null;
   last_error?: string | null;
   detail?: string | null;
+}
+
+export interface FlightDataPx4LogRequest {
+  id?: string | null;
+  flights?: Array<string>;
+  state?: string | null;
+  detail?: string | null;
+  files?: Array<Record<string, unknown>>;
+  done?: number;
+  total?: number | null;
+  error?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface FlightDataPx4SdCard {
+  dirs_max?: number | null;
+  free_bytes?: number | null;
+  total_bytes?: number | null;
+  log_count?: number | null;
+  listed_bytes?: number | null;
+  error?: string | null;
 }
 
 export interface FlightDataRecording {
@@ -267,6 +283,7 @@ export interface FlightPx4Log {
   file: string;
   size?: number | null;
   state?: string;
+  listed?: string | null;
 }
 
 export interface FlightSegment {

@@ -536,8 +536,6 @@ function runtimeSummary(
 ): string {
   const base = `${system?.api_state ?? "api"} / ${system?.daemon_state ?? "daemon"}`;
   if (px4LogBlocking(flightData)) return `${base} / waiting for the PX4 log`;
-  const lastAutoStop = flightData?.auto_stop?.last;
-  if (system?.iii_state === "stopped" && lastAutoStop?.result === "stopped") return `${base} / III stopped after the flight`;
   if (system?.iii_state && system.iii_state !== "unknown") return `${base} / III ${system.iii_state}`;
   return base;
 }

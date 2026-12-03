@@ -50,14 +50,26 @@ function flightData(overrides: Partial<FlightDataDomainState> = {}): FlightDataD
       progress: 0.4,
       eta_seconds: 42,
       pending_count: 3,
-      last_staged: { file: "2026-12-01_10-00-00Z.ulg", flight_id: "2026-12-01_09-58-00Z", size: 12_000_000 },
+      pending_bytes: 48_000_000,
+      missing_count: 1,
+      unattributed_count: 0,
+      request: {
+        id: "pull-1",
+        flights: ["2026-12-02_13-40-02Z"],
+        state: "running",
+        files: [],
+        done: 1,
+        total: 2,
+        started_at: "2026-12-02T14:04:00Z",
+      },
+      sd_card: { dirs_max: 7, free_bytes: 8_000_000_000, total_bytes: 16_000_000_000, log_count: 12, listed_bytes: 900_000_000, error: null },
+      at_risk: [],
+      warning: null,
+      last_listed_at: "2026-12-02T14:02:12Z",
+      last_pulled: { file: "2026-12-02_13-41-00Z.ulg", flight_id: "2026-12-02_13-40-02Z", size_bytes: 12_000_000, at: "2026-12-02T14:04:30Z" },
+      arming_lock: { engaged: true, acknowledged: true, ack_age_seconds: 0.4, detail: null },
       last_error: null,
-      detail: "downloading the log PX4 closed at the cut",
-    },
-    auto_stop: {
-      enabled: true,
-      keep_running: ["configuration_server", "tf"],
-      last: { at: "2026-12-02T14:02:10Z", stopped: ["pl_mapper"], kept: ["tf"], result: "stopped", detail: null },
+      detail: "downloading the logs iii flight-data pull asked for",
     },
     storage: { used_bytes: 2_000_000_000, budget_bytes: 40_000_000_000, min_free_bytes: 15_000_000_000, free_bytes: 50_000_000_000 },
     flights: [
@@ -67,7 +79,7 @@ function flightData(overrides: Partial<FlightDataDomainState> = {}): FlightDataD
         ended_at: "2026-12-01T10:00:00Z",
         flown: false,
         takeoffs: 0,
-        px4_logs: [{ file: "2026-12-01_10-00-00Z.ulg", size: 12_000_000, state: "staged" }],
+        px4_logs: [{ file: "2026-12-01_10-00-00Z.ulg", size: 12_000_000, state: "on_px4", listed: "2026-12-01T10:00:00Z" }],
         size_bytes: 13_000_000,
       },
       {
@@ -89,13 +101,26 @@ function flightData(overrides: Partial<FlightDataDomainState> = {}): FlightDataD
         airborne_seconds: 125,
         missions: ["opti-track-hover", "opti-track-maneuvers"],
         px4_logs: [
-          { file: "2026-12-02_13-41-00Z.ulg", size: 100, state: "staged" },
+          { file: "2026-12-02_13-41-00Z.ulg", size: 100, state: "pulled" },
           { file: "2026-12-02_14-03-01Z.ulg", size: 16_000_000, state: "downloading" },
+          { file: "2026-12-02_13-55-00Z.ulg", size: 200, state: "missing" },
         ],
         rosbag_size_bytes: 1_000_000,
         size_bytes: 17_000_000,
       },
-      { id: "2026-12-02_10-00-00Z", started_at: "2026-12-02T10:00:00Z", cut_off: true, flown: true, takeoffs: 1, airborne_seconds: 30 },
+      {
+        id: "2026-12-02_10-00-00Z",
+        started_at: "2026-12-02T10:00:00Z",
+        cut_off: true,
+        flown: true,
+        takeoffs: 1,
+        airborne_seconds: 30,
+        // Written by an older daemon: pending is on PX4, staged is pulled.
+        px4_logs: [
+          { file: "2026-12-02_10-00-30Z.ulg", size: 300, state: "staged" },
+          { file: "2026-12-02_10-01-30Z.ulg", size: 300, state: "pending" },
+        ],
+      },
     ],
     ...overrides,
   };
@@ -135,30 +160,62 @@ const TIMELINE: FlightTimeline = {
 };
 
 describe("FlightDataPage", () => {
-  it("shows the PX4 log still downloading prominently", () => {
+  it("shows a PX4 log download in progress prominently: arming is refused", () => {
     render(<FlightDataPage state={state()} />);
 
-    const banner = screen.getByRole("alert", { name: "PX4 log still downloading" });
-    expect(banner).toHaveTextContent("PX4 log still downloading");
-    expect(banner).toHaveTextContent("2026-12-02_14-03-01Z.ulg, 40 % of 15.3 MiB, about 42 s left");
+    const banner = screen.getByRole("alert", { name: "PX4 log download in progress" });
+    expect(banner).toHaveTextContent("PX4 log download in progress: arming is refused");
+    expect(banner).toHaveTextContent("2026-12-02_14-03-01Z.ulg, 40 % of 15.3 MiB, about 42 s left (log 2 of 2)");
+    expect(banner).toHaveTextContent("III's PX4 arming check refuses arming until it ends");
     expect(within(banner).getByRole("progressbar", { name: "PX4 log download progress" })).toHaveAttribute("value", "0.4");
-    expect(value("State")).toBe("downloading (newest log, blocking)");
+    expect(value("State")).toBe("downloading (arming refused)");
+    expect(value("On PX4")).toBe("3 logs (45.8 MiB)");
+    expect(value("Missing")).toBe("1");
+    expect(value("Downloading")).toBe("2026-12-02_14-03-01Z.ulg into 2026-12-02_13-40-02Z");
     expect(value("Progress")).toBe("40 % of 15.3 MiB");
     expect(value("Time left")).toBe("42 s");
-    expect(value("Back-fill remaining")).toBe("3");
-    expect(value("Last staged")).toBe("2026-12-01_10-00-00Z.ulg into 2026-12-01_09-58-00Z (11.4 MiB)");
+    expect(value("Pull request")).toBe("running: 1/2 logs");
+    expect(value("PX4 SD card")).toBe("7.5 GiB free of 14.9 GiB, 12 logs listed");
+    expect(value("Arming check")).toBe("refusing arming");
+    expect(value("Last listed")).toBe("2026-12-02 14:02:12Z");
+    expect(value("Last pulled")).toBe("2026-12-02_13-41-00Z.ulg into 2026-12-02_13-40-02Z (11.4 MiB) at 2026-12-02 14:04:30Z");
     expect(value("PX4 link")).toBe("connected / on_ground");
+    const px4Logs = screen.getByRole("heading", { name: "PX4 Logs" }).closest("section") as HTMLElement;
+    expect(within(px4Logs).getByText("iii flight-data pull --latest")).toBeInTheDocument();
+    expect(within(px4Logs).getByText("iii flight-data pull --all")).toBeInTheDocument();
+    expect(screen.queryByText(/auto stop/i)).not.toBeInTheDocument();
   });
 
-  it("shows no banner while only the back-fill downloads", () => {
-    const backfill = flightData();
-    backfill.px4_log = { ...backfill.px4_log, blocking: false, state: "backfill" };
-    render(<FlightDataPage state={state(backfill)} />);
-    expect(screen.queryByRole("alert", { name: "PX4 log still downloading" })).not.toBeInTheDocument();
-    expect(value("State")).toBe("backfill");
+  it("shows no banner while no download runs and warns of PX4's log rotation", () => {
+    const idle = flightData();
+    idle.px4_log = {
+      ...idle.px4_log,
+      blocking: false,
+      state: "idle",
+      file: null,
+      progress: null,
+      eta_seconds: null,
+      request: null,
+      sd_card: null,
+      arming_lock: { engaged: false, acknowledged: true },
+      warning: "PX4 keeps 7 day folders: logs still on PX4 may be deleted at its next boot.",
+      at_risk: [{ flight_id: "2026-12-01_09-58-00Z", file: "2026-12-01_10-00-00Z.ulg", size: 12_000_000 }],
+    };
+    render(<FlightDataPage state={state(idle)} />);
+    expect(screen.queryByRole("alert", { name: "PX4 log download in progress" })).not.toBeInTheDocument();
+    const warning = screen.getByRole("alert", { name: "PX4 log rotation warning" });
+    expect(warning).toHaveClass("px4-log-warning");
+    expect(warning).toHaveTextContent("PX4 keeps 7 day folders: logs still on PX4 may be deleted at its next boot.");
+    expect(warning).toHaveTextContent("2026-12-01_10-00-00Z.ulg of 2026-12-01_09-58-00Z (11.4 MiB)");
+    expect(value("State")).toBe("idle");
+    expect(value("Downloading")).toBe("none");
+    expect(value("Progress")).toBe("not downloading");
+    expect(value("Pull request")).toBe("none");
+    expect(value("PX4 SD card")).toBe("unknown");
+    expect(value("Arming check")).toBe("allows arming");
   });
 
-  it("shows the open flight, the recording, the auto stop and the storage", () => {
+  it("shows the open flight, the recording and the storage", () => {
     render(<FlightDataPage state={state()} />);
 
     expect(value("Flight")).toBe("2026-12-02_14-02-10Z");
@@ -170,9 +227,6 @@ describe("FlightDataPage", () => {
     expect(value("Recorder")).toBe("Recording");
     expect(value("Topics")).toBe("31");
     expect(value("Size")).toBe("26.7 MiB");
-    expect(value("Auto stop")).toBe("on: at each cut the daemon stops III except the nodes kept running");
-    expect(value("Kept running")).toBe("configuration_server, tf");
-    expect(screen.getByText("Stopped: pl_mapper. Kept: tf.")).toBeInTheDocument();
     expect(value("Used")).toBe("1.9 GiB of 37.3 GiB");
     expect(value("Free")).toBe("46.6 GiB");
   });
@@ -204,10 +258,12 @@ describe("FlightDataPage", () => {
       "22 min 08 s",
       "2 min 05 s (2 takeoffs)",
       "opti-track-hover, opti-track-maneuvers",
-      "1/2 staged, downloading",
+      "1/3 pulled, downloading, 1 missing",
       "16.2 MiB",
     ]);
     expect(within(rows[2]).getByText("cut off")).toBeInTheDocument();
+    expect(within(rows[2]).getAllByRole("cell")[4]).toHaveTextContent("1/2 pulled, 1 on PX4");
+    expect(within(rows[3]).getAllByRole("cell")[4]).toHaveTextContent("0/1 pulled, 1 on PX4");
     expect(rows[3]).toHaveClass("flight-row--not-flown");
     expect(within(rows[3]).getByText("not flown")).toBeInTheDocument();
     expect(within(rows[3]).getAllByRole("cell")[2]).toHaveTextContent("none");
@@ -229,6 +285,9 @@ describe("FlightDataPage", () => {
       ["Airborne 1", "13:41:05Z", "13:43:10Z", "2 min 05 s"],
       ["Mission opti-track-hover (succeeded)", "13:41:30Z", "13:43:00Z", "1 min 30 s"],
     ]);
+    expect(value("PX4 logs")).toBe(
+      "2026-12-02_13-41-00Z.ulg (pulled, 100 B); 2026-12-02_14-03-01Z.ulg (downloading, 15.3 MiB); 2026-12-02_13-55-00Z.ulg (missing, 200 B)",
+    );
     expect(within(detail).getByText("2 timeline events")).toBeInTheDocument();
     expect(detail.querySelectorAll(".segment-bar--mission")).toHaveLength(1);
 

@@ -139,16 +139,12 @@ describe("AppShell", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Live status");
   });
 
-  it("shows III's state and the daemon's auto stop after a flight in the status bar", () => {
+  it("shows III's state in the status bar", () => {
     const stopped = state();
     stopped.domains.system = { ...stopped.domains.system, iii_state: "stopped" };
-    stopped.domains.flight_data = {
-      ...stopped.domains.flight_data,
-      auto_stop: { enabled: true, keep_running: ["tf"], last: { at: "2026-12-02T14:12:40Z", result: "stopped", stopped: ["pl_mapper"], kept: ["tf"] } },
-    };
     const { rerender } = renderAppShell({ state: stopped });
     const bar = within(screen.getByLabelText("Global runtime status"));
-    expect(bar.getByText("running / active / III stopped after the flight")).toBeInTheDocument();
+    expect(bar.getByText("running / active / III stopped")).toBeInTheDocument();
 
     const running = state();
     running.domains.system = { ...running.domains.system, iii_state: "running" };
@@ -156,7 +152,7 @@ describe("AppShell", () => {
     expect(bar.getByText("running / active / III running")).toBeInTheDocument();
   });
 
-  it("shows a PX4 log still downloading in the status bar and as a banner on every page", () => {
+  it("shows a PX4 log download in the status bar and as a banner on every page", () => {
     const downloading = state();
     downloading.domains.flight_data = {
       ...downloading.domains.flight_data,
@@ -167,13 +163,14 @@ describe("AppShell", () => {
     expect(bar.getByText("PX4 log downloading / 40 % / 42 s left")).toBeInTheDocument();
     expect(bar.getByRole("button", { name: /Flight data/ })).toHaveClass("status-item--alert");
     expect(bar.getByText("running / active / waiting for the PX4 log")).toBeInTheDocument();
-    const banner = screen.getByRole("alert", { name: "PX4 log still downloading" });
+    const banner = screen.getByRole("alert", { name: "PX4 log download in progress" });
+    expect(banner).toHaveTextContent("PX4 log download in progress: arming is refused");
     expect(banner).toHaveTextContent("2026-12-02_14-03-01Z.ulg, 40 % of 15.3 MiB, about 42 s left");
 
     fireEvent.click(bar.getByRole("button", { name: /Flight data/ }));
     expect(screen.getByRole("heading", { name: "Flight data" })).toBeInTheDocument();
     // The Flight data page shows its own banner, once.
-    expect(screen.getAllByRole("alert", { name: "PX4 log still downloading" })).toHaveLength(1);
+    expect(screen.getAllByRole("alert", { name: "PX4 log download in progress" })).toHaveLength(1);
   });
 
   it("labels configuration unchanged when no edits are pending", () => {

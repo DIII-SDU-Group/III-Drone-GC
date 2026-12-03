@@ -38,42 +38,20 @@ async function hold(button: HTMLElement) {
 afterEach(() => vi.useRealTimers());
 
 describe("RuntimePage", () => {
-  it("shows III's state and the system daemon's auto stop", () => {
+  it("shows III's state and no auto stop", () => {
     const base = state();
-    const stopped = state({
-      domains: {
-        ...base.domains,
-        system: { ...base.domains.system, iii_state: "stopped" },
-        flight_data: {
-          freshness: "fresh",
-          auto_stop: {
-            enabled: true,
-            keep_running: ["configuration_server", "tf"],
-            last: { at: "2026-12-02T14:12:40Z", result: "stopped", stopped: ["pl_mapper", "mission_executor"], kept: ["tf"], detail: null },
-          },
-        },
-      },
-    });
+    const stopped = state({ domains: { ...base.domains, system: { ...base.domains.system, iii_state: "stopped" } } });
     const dispatch = vi.fn((commandId: string) => response(commandId));
     const { rerender } = render(<RuntimePage state={stopped} dispatchCommand={dispatch} />);
     const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
     expect(value("III")).toBe("stopped");
-    expect(value("Auto stop")).toBe("on: at each cut the daemon stops III except the nodes kept running");
-    expect(value("Kept running")).toBe("configuration_server, tf");
-    expect(value("Last auto stop")).toBe("stopped at 2026-12-02 14:12:40Z");
-    expect(screen.getByText("Stopped: pl_mapper, mission_executor. Kept: tf.")).toHaveAttribute("role", "status");
-
-    const off = state({ domains: { ...base.domains, flight_data: { auto_stop: { enabled: false, keep_running: [], last: null } } } });
-    rerender(<RuntimePage state={off} dispatchCommand={dispatch} />);
-    expect(value("Auto stop")).toBe("off for this profile");
-    expect(value("Last auto stop")).toBe("none yet");
-    expect(value("III")).toBe("unknown");
+    expect(screen.queryByText(/auto stop/i)).not.toBeInTheDocument();
 
     rerender(<RuntimePage state={base} dispatchCommand={dispatch} />);
-    expect(screen.getByText(/auto stop is unknown until its flight data status is read/)).toBeInTheDocument();
+    expect(value("III")).toBe("unknown");
   });
 
-  it("warns while the newest PX4 log downloads and shows the daemon's refusal", async () => {
+  it("warns while a PX4 log downloads and shows the daemon's refusal", async () => {
     vi.useFakeTimers();
     const base = state();
     const downloading = state({
@@ -95,9 +73,9 @@ describe("RuntimePage", () => {
         : response(commandId),
     );
     render(<RuntimePage state={downloading} dispatchCommand={dispatch} />);
-    expect(screen.getByRole("alert", { name: "PX4 log still downloading" })).toHaveTextContent(
-      "2026-12-02_14-03-01Z.ulg, 40 %, about 42 s left",
-    );
+    const banner = screen.getByRole("alert", { name: "PX4 log download in progress" });
+    expect(banner).toHaveTextContent("PX4 log download in progress: arming is refused");
+    expect(banner).toHaveTextContent("2026-12-02_14-03-01Z.ulg, 40 %, about 42 s left");
     await hold(within(document.querySelector(".runtime-mutation-grid") as HTMLElement).getByRole("button", { name: "Restart" }));
     expect(dispatch).toHaveBeenCalledWith("runtime.restart", { cold: false });
     await act(async () => { for (let index = 0; index < 5; index += 1) await Promise.resolve(); });

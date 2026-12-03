@@ -147,11 +147,13 @@ safety justification.
   stretch and the mission run; the flight was cut at the disarm (or held open
   while the mission was active) and the next flight opened. Logs and
   `iii flight-data pull` are complete.
-- [ ] After the cut the Flight data page shows "PX4 log still downloading"
-  with file, progress and time left, boot/start and a mission start are
-  refused with that message meanwhile, and the flight's PX4 log ends staged
-  under `/home/iii/ws/flight-data/real/<UTC date>/<flight id>/px4/` with PX4's
-  size; the back-fill of older logs then falls to 0.
+- [ ] After the cut the Flight data page lists the flight's PX4 log as on
+  PX4. During `iii flight-data pull --latest` it shows "PX4 log download in
+  progress: arming is refused" with file, progress and time left, arming,
+  boot/start and a mission start are refused meanwhile, and the flight's PX4
+  log ends pulled under
+  `/home/iii/ws/flight-data/real/<UTC date>/<flight id>/px4/` with PX4's
+  size.
 
 ## Required Artifacts
 

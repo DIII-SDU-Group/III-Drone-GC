@@ -10,7 +10,7 @@ import {
 import type { CommandResponse } from "../generated/contracts";
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import { runtimeProfile, type RuntimeStoreState } from "../state";
-import { AutoStopDetails, Px4LogDownloadBanner } from "./FlightDataPage";
+import { Px4LogDownloadBanner } from "./FlightDataPage";
 
 const RUNTIME_COMMANDS = {
   boot: "runtime.boot",
@@ -179,11 +179,6 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
           </div>
         </dl>
         <Px4LogDownloadBanner flightData={state.domains.flight_data} />
-        {state.domains.flight_data?.auto_stop ? (
-          <AutoStopDetails autoStop={state.domains.flight_data.auto_stop} />
-        ) : (
-          <p className="control-hint">The system daemon&apos;s auto stop is unknown until its flight data status is read.</p>
-        )}
       </section>
 
       <section className="workflow-section">

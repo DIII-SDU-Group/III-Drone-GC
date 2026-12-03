@@ -44,10 +44,30 @@ export function px4LogDownloadDetail(log: FlightDataPx4Log | null | undefined): 
   return parts.join(", ");
 }
 
-// While the log PX4 closed at the last cut downloads, boot, start, restart,
-// shutdown, deploys, a mission start and a parameter baseline wait for it.
+// While a PX4 log downloads (`iii flight-data pull`), III's PX4 arming check
+// refuses arming and boot, start, restart, shutdown, deploys, a mission start
+// and a PX4 parameter baseline are refused.
 export function px4LogBlocking(flightData: FlightDataDomainState | undefined): boolean {
   return flightData?.px4_log?.blocking === true;
+}
+
+// A flight's PX4 log state: on_px4 | downloading | pulled | missing; older
+// daemons wrote pending (on PX4) and staged (pulled).
+export function px4LogStateLabel(state?: string | null): string {
+  switch (state ?? "on_px4") {
+    case "on_px4":
+    case "pending":
+      return "on PX4";
+    case "pulled":
+    case "staged":
+      return "pulled";
+    case "downloading":
+      return "downloading";
+    case "missing":
+      return "missing";
+    default:
+      return (state ?? "").replaceAll("_", " ");
+  }
 }
 
 export function flightLength(flight: FlightSummary, now: number): number | null {
@@ -62,12 +82,15 @@ export function flightLength(flight: FlightSummary, now: number): number | null 
 export function flightPx4LogsLabel(flight: FlightSummary): string {
   const logs = flight.px4_logs ?? [];
   if (logs.length === 0) return "none";
-  const staged = logs.filter((log) => log.state === "staged").length;
-  const downloading = logs.filter((log) => log.state === "downloading").length;
-  const pending = logs.length - staged - downloading;
-  const parts = [`${staged}/${logs.length} staged`];
+  const count = (label: string) => logs.filter((log) => px4LogStateLabel(log.state) === label).length;
+  const pulled = count("pulled");
+  const downloading = count("downloading");
+  const onPx4 = count("on PX4");
+  const missing = count("missing");
+  const parts = [`${pulled}/${logs.length} pulled`];
   if (downloading) parts.push("downloading");
-  if (pending) parts.push(`${pending} pending`);
+  if (onPx4) parts.push(`${onPx4} on PX4`);
+  if (missing) parts.push(`${missing} missing`);
   return parts.join(", ");
 }
 

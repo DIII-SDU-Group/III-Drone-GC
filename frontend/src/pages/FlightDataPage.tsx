@@ -9,16 +9,17 @@ import {
   formatSeconds,
   percent,
   px4LogDownloadDetail,
+  px4LogStateLabel,
   utcTime,
 } from "../format/flightData";
 import type { FlightDataDomainState, FlightSegment, FlightSummary, FlightTimeline } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
 
 // Flight data belongs to the system daemon on the runtime host: it opens and
-// closes flights, records each one, downloads PX4's logs into them and stops
-// III after a flight. This page shows its status and the flights; nothing is
-// started or stopped from here. `iii flight-data pull` copies flights off the
-// aircraft.
+// closes flights, records each one and, at each cut, lists PX4's logs. This
+// page shows its status and the flights; nothing is started, stopped or
+// downloaded from here. `iii flight-data pull` downloads the flights' PX4 logs
+// and copies the flights off the aircraft.
 export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStoreState; flightDataClient?: FlightDataClient }) {
   const flightData = state.domains.flight_data;
   const flights = [...(flightData?.flights ?? [])].sort((left, right) => right.id.localeCompare(left.id));
@@ -38,9 +39,9 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
       ) : null}
 
       <section className="workflow-section">
-        <h3>PX4 Log Download</h3>
+        <h3>PX4 Logs</h3>
         <p className="control-hint">
-          After every flight the system daemon downloads the log PX4 closed at the cut first, then older logs not staged yet (newest first). On <code>real</code> and <code>opti_track</code> it downloads only while disarmed with III stopped. Arming cancels a download; it resumes after the next cut.
+          At each cut the system daemon lists PX4&apos;s logs and notes each flight&apos;s logs as on PX4; they stay on PX4&apos;s SD card until pulled. Download them with <code>iii flight-data pull --latest</code> (the newest flown flight) or <code>iii flight-data pull --all</code> (every flight); the GUI does not start downloads. While a download runs, III&apos;s PX4 arming check refuses arming.
         </p>
         <Px4LogStatus flightData={flightData} />
       </section>
@@ -53,11 +54,6 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
       <section className="workflow-section">
         <h3>Recording</h3>
         <Recording flightData={flightData} />
-      </section>
-
-      <section className="workflow-section">
-        <h3>Auto Stop</h3>
-        <AutoStop flightData={flightData} />
       </section>
 
       <section className="workflow-section">
@@ -84,7 +80,7 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
       <section className="workflow-section">
         <h3>Flights</h3>
         <p className="control-hint">
-          Stored under <code>{flightData?.root && flightData.profile ? `${flightData.root}/${flightData.profile}` : "flight-data/<profile>"}</code>. A flight without a takeoff is kept but not flown. Copy flights off the aircraft with <code>iii flight-data pull</code>.
+          Stored under <code>{flightData?.root && flightData.profile ? `${flightData.root}/${flightData.profile}` : "flight-data/<profile>"}</code>. A flight without a takeoff is kept but not flown. Copy flights and their PX4 logs off the aircraft with <code>iii flight-data pull --latest</code> or <code>--all</code>.
         </p>
         <FlightsTable flights={flights} now={now} selectedId={selectedId} onSelect={setSelectedId} />
       </section>
@@ -100,12 +96,14 @@ export function Px4LogDownloadBanner({ flightData }: { flightData: FlightDataDom
   const log = flightData?.px4_log;
   if (!log?.blocking) return null;
   const detail = px4LogDownloadDetail(log);
+  const request = log.request;
   return (
-    <section className="critical-warning px4-log-banner" role="alert" aria-label="PX4 log still downloading">
+    <section className="critical-warning px4-log-banner" role="alert" aria-label="PX4 log download in progress">
       <div>
-        <strong>PX4 log still downloading</strong>
+        <strong>PX4 log download in progress: arming is refused</strong>
         <p>
-          {detail || "the log PX4 closed at the last cut"}. Boot, start, restart, shutdown, deploys, a mission start and a PX4 parameter baseline wait until it is staged.
+          {detail || "a PX4 log"}
+          {request?.state === "running" && request.total ? ` (log ${Math.min(request.done ?? 0, request.total) + 1} of ${request.total})` : ""}. III&apos;s PX4 arming check refuses arming until it ends (QGroundControl may only show a generic arming check failure). Boot, start, restart, shutdown, deploys, a mission start and a PX4 parameter baseline are refused meanwhile.
         </p>
         {log.progress != null ? <progress max={1} value={log.progress} aria-label="PX4 log download progress" /> : null}
       </div>
@@ -117,17 +115,44 @@ function Px4LogStatus({ flightData }: { flightData: FlightDataDomainState | unde
   const log = flightData?.px4_log;
   const link = flightData?.px4_link;
   if (!log) return <p className="control-hint">No PX4 log status yet.</p>;
-  const downloading = log.state === "downloading" || log.file != null;
+  const downloading = log.state === "downloading" || log.state === "draining" || log.file != null;
+  const request = log.request;
+  const sdCard = log.sd_card;
   return (
     <>
+      {log.warning ? (
+        <div className="px4-log-warning" role="alert" aria-label="PX4 log rotation warning">
+          <strong>PX4 logs at risk</strong>
+          <p>{log.warning}</p>
+          {log.at_risk?.length ? (
+            <ul>
+              {log.at_risk.map((item, index) => (
+                <li key={`${String(item.file ?? index)}`}>{atRiskLabel(item)}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       <dl className="status-list">
         <div>
           <dt>State</dt>
-          <dd>{log.blocking ? `${log.state ?? "downloading"} (newest log, blocking)` : log.state ?? "unknown"}</dd>
+          <dd>{`${(log.state ?? "unknown").replaceAll("_", " ")}${log.blocking ? " (arming refused)" : ""}`}</dd>
         </div>
         <div>
-          <dt>File</dt>
-          <dd>{log.file ?? "none"}</dd>
+          <dt>On PX4</dt>
+          <dd>{log.pending_count != null ? `${log.pending_count} log${log.pending_count === 1 ? "" : "s"} (${formatBytes(log.pending_bytes)})` : "unknown"}</dd>
+        </div>
+        <div>
+          <dt>Missing</dt>
+          <dd>{log.missing_count ?? "unknown"}</dd>
+        </div>
+        <div>
+          <dt>Outside every flight</dt>
+          <dd>{log.unattributed_count ?? "unknown"}</dd>
+        </div>
+        <div>
+          <dt>Downloading</dt>
+          <dd>{downloading && log.file ? `${log.file}${log.flight_id ? ` into ${log.flight_id}` : ""}` : "none"}</dd>
         </div>
         <div>
           <dt>Progress</dt>
@@ -138,12 +163,24 @@ function Px4LogStatus({ flightData }: { flightData: FlightDataDomainState | unde
           <dd>{downloading ? formatSeconds(log.eta_seconds) : "none"}</dd>
         </div>
         <div>
-          <dt>Back-fill remaining</dt>
-          <dd>{log.pending_count ?? "unknown"}</dd>
+          <dt>Pull request</dt>
+          <dd>{request ? `${request.state ?? "unknown"}: ${request.done ?? 0}/${request.total ?? "?"} logs` : "none"}</dd>
         </div>
         <div>
-          <dt>Last staged</dt>
-          <dd>{lastStagedLabel(log.last_staged)}</dd>
+          <dt>PX4 SD card</dt>
+          <dd>{sdCardLabel(sdCard)}</dd>
+        </div>
+        <div>
+          <dt>Arming check</dt>
+          <dd>{armingLockLabel(log.arming_lock)}</dd>
+        </div>
+        <div>
+          <dt>Last listed</dt>
+          <dd>{log.last_listed_at ? utcTime(log.last_listed_at, true) : "not yet"}</dd>
+        </div>
+        <div>
+          <dt>Last pulled</dt>
+          <dd>{lastPulledLabel(log.last_pulled)}</dd>
         </div>
         <div>
           <dt>PX4 link</dt>
@@ -151,18 +188,44 @@ function Px4LogStatus({ flightData }: { flightData: FlightDataDomainState | unde
         </div>
       </dl>
       {log.detail ? <p className="control-hint">{log.detail}</p> : null}
-      {log.last_error ? <p className="control-reason" role="alert">Last download error: {log.last_error}</p> : null}
+      {request?.detail ? <p className="control-hint">Pull request: {request.detail}</p> : null}
+      {request?.error ? <p className="control-reason" role="alert">Pull request failed: {request.error}</p> : null}
+      {log.last_error ? <p className="control-reason" role="alert">Last PX4 log error: {log.last_error}</p> : null}
+      {sdCard?.error ? <p className="control-reason">PX4 SD card: {sdCard.error}</p> : null}
       {link?.error ? <p className="control-reason">PX4 link: {link.error}</p> : null}
     </>
   );
 }
 
-function lastStagedLabel(staged: Record<string, unknown> | null | undefined): string {
-  if (!staged) return "none yet";
-  const file = typeof staged.file === "string" ? staged.file : "PX4 log";
-  const flight = typeof staged.flight_id === "string" ? ` into ${staged.flight_id}` : "";
-  const size = typeof staged.size === "number" ? staged.size : typeof staged.size_bytes === "number" ? staged.size_bytes : null;
-  return `${file}${flight}${size != null ? ` (${formatBytes(size)})` : ""}`;
+type Px4Log = NonNullable<FlightDataDomainState["px4_log"]>;
+
+function sdCardLabel(sdCard: Px4Log["sd_card"]): string {
+  if (!sdCard || sdCard.free_bytes == null) return "unknown";
+  const parts = [`${formatBytes(sdCard.free_bytes)} free${sdCard.total_bytes != null ? ` of ${formatBytes(sdCard.total_bytes)}` : ""}`];
+  if (sdCard.log_count != null) parts.push(`${sdCard.log_count} logs listed`);
+  return parts.join(", ");
+}
+
+function armingLockLabel(lock: Record<string, unknown> | null | undefined): string {
+  if (!lock || typeof lock.engaged !== "boolean") return "unknown";
+  if (!lock.engaged) return "allows arming";
+  return lock.acknowledged === false ? "refusing arming (PX4 has not acknowledged it yet)" : "refusing arming";
+}
+
+function atRiskLabel(item: Record<string, unknown>): string {
+  const file = typeof item.file === "string" ? item.file : "PX4 log";
+  const flight = typeof item.flight_id === "string" ? ` of ${item.flight_id}` : "";
+  const size = typeof item.size === "number" ? ` (${formatBytes(item.size)})` : "";
+  return `${file}${flight}${size}`;
+}
+
+function lastPulledLabel(pulled: Record<string, unknown> | null | undefined): string {
+  if (!pulled) return "none yet";
+  const file = typeof pulled.file === "string" ? pulled.file : "PX4 log";
+  const flight = typeof pulled.flight_id === "string" ? ` into ${pulled.flight_id}` : "";
+  const size = typeof pulled.size_bytes === "number" ? pulled.size_bytes : typeof pulled.size === "number" ? pulled.size : null;
+  const at = typeof pulled.at === "string" ? ` at ${utcTime(pulled.at, true)}` : "";
+  return `${file}${flight}${size != null ? ` (${formatBytes(size)})` : ""}${at}`;
 }
 
 function OpenFlight({ flightData }: { flightData: FlightDataDomainState | undefined }) {
@@ -234,40 +297,6 @@ function Recording({ flightData }: { flightData: FlightDataDomainState | undefin
         </div>
       </dl>
       {recording.error ? <p className="control-reason" role="alert">Recording error: {recording.error}</p> : null}
-    </>
-  );
-}
-
-function AutoStop({ flightData }: { flightData: FlightDataDomainState | undefined }) {
-  const autoStop = flightData?.auto_stop;
-  if (!autoStop) return <p className="control-hint">No auto stop status yet.</p>;
-  return <AutoStopDetails autoStop={autoStop} />;
-}
-
-export function AutoStopDetails({ autoStop }: { autoStop: NonNullable<FlightDataDomainState["auto_stop"]> }) {
-  const last = autoStop.last;
-  return (
-    <>
-      <dl className="status-list">
-        <div>
-          <dt>Auto stop</dt>
-          <dd>{autoStop.enabled ? "on: at each cut the daemon stops III except the nodes kept running" : "off for this profile"}</dd>
-        </div>
-        <div>
-          <dt>Kept running</dt>
-          <dd>{autoStop.keep_running?.length ? autoStop.keep_running.join(", ") : "none"}</dd>
-        </div>
-        <div>
-          <dt>Last auto stop</dt>
-          <dd>{last ? `${last.result ?? "done"}${last.at ? ` at ${utcTime(last.at, true)}` : ""}` : "none yet"}</dd>
-        </div>
-      </dl>
-      {last ? (
-        <p className={(last.result ?? "").match(/fail|error/) ? "control-reason" : "control-hint"} role="status">
-          Stopped: {last.stopped?.length ? last.stopped.join(", ") : "nothing"}. Kept: {last.kept?.length ? last.kept.join(", ") : "nothing"}.
-          {last.detail ? ` ${last.detail}` : ""}
-        </p>
-      ) : null}
     </>
   );
 }
@@ -382,7 +411,7 @@ function FlightDetail({ flight, now, client, onClose }: { flight: FlightSummary;
         </div>
         <div>
           <dt>PX4 logs</dt>
-          <dd>{flight.px4_logs?.length ? flight.px4_logs.map((log) => `${log.file} (${log.state ?? "pending"}, ${formatBytes(log.size)})`).join("; ") : "none"}</dd>
+          <dd>{flight.px4_logs?.length ? flight.px4_logs.map((log) => `${log.file} (${px4LogStateLabel(log.state)}, ${formatBytes(log.size)})`).join("; ") : "none"}</dd>
         </div>
       </dl>
       {error ? <p className="control-reason" role="alert">Timeline unavailable: {error}</p> : null}

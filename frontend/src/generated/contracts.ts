@@ -188,6 +188,7 @@ export interface FlightDataDomainState {
   px4_link?: FlightDataPx4Link | null;
   px4_log?: FlightDataPx4Log | null;
   storage?: FlightDataStorage | null;
+  px4_reboot?: FlightDataPx4Reboot | null;
   flights?: Array<FlightSummary>;
 }
 
@@ -251,6 +252,25 @@ export interface FlightDataPx4LogRequest {
   error?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
+}
+
+export interface FlightDataPx4Reboot {
+  active?: boolean;
+  state?: string;
+  id?: number | null;
+  requested_at?: string | null;
+  forced?: boolean | null;
+  overridden?: Array<string>;
+  elapsed_seconds?: number | null;
+  seconds?: number | null;
+  link_dropped_after_seconds?: number | null;
+  heartbeat_after_seconds?: number | null;
+  parameters_after_seconds?: number | null;
+  clock?: Record<string, unknown> | null;
+  error?: string | null;
+  detail?: string | null;
+  timeout_seconds?: number | null;
+  overdue?: boolean;
 }
 
 export interface FlightDataPx4SdCard {

@@ -1,5 +1,6 @@
 import { MapView } from "../components";
 import { externalVisionRows, externalVisionStatus } from "../format/externalVision";
+import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
 import type { MapState } from "../generated/contracts";
 import { profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
 
@@ -69,7 +70,7 @@ export function Dashboard({ state, mapState = null }: DashboardProps) {
 
 type Category = {
   title: string;
-  status: "fresh" | "stale" | "degraded" | "missing" | "events";
+  status: "fresh" | "stale" | "degraded" | "missing" | "events" | "rebooting";
   rows: Array<{ label: string; value: string }>;
 };
 
@@ -91,6 +92,8 @@ function dashboardCategories(
   const perceptionAbsent = Boolean(profileSurfaceUnavailableReason(state, "perception"));
   const payloadAbsent = Boolean(profileSurfaceUnavailableReason(state, "payload"));
   const vision = vehicle?.external_vision;
+  // A planned flight controller reboot: the vehicle's lost link is expected.
+  const reboot = px4Reboot(flightData);
 
   const categories: Array<Category | null> = [
     {
@@ -104,11 +107,12 @@ function dashboardCategories(
     },
     {
       title: "Vehicle",
-      status: domainStatus(vehicle),
+      status: px4RebootPlanned(flightData) ? "rebooting" : domainStatus(vehicle),
       rows: [
         { label: "Armed", value: boolText(vehicle?.armed) },
         { label: "Air", value: vehicle?.in_air ? "in air" : "ground" },
         { label: "Mode", value: vehicle?.nav_state ?? vehicle?.flight_mode ?? "unknown" },
+        ...(reboot ? [{ label: "PX4 reboot", value: px4RebootSummary(reboot) }] : []),
       ],
     },
     {

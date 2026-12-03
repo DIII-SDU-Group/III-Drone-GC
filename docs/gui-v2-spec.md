@@ -1395,6 +1395,22 @@ The global status bar is interactive:
 - Flight data state navigates to the Flight data page.
 - Health/warning items open details or navigate to the relevant diagnostics/logs.
 
+A flight controller reboot (`iii px4 reboot`, started from the CLI; the GUI
+only follows it, there is no reboot button) drops PX4's link on purpose. While
+the `flight_data` domain's `px4_reboot` is active, a "Flight controller
+rebooting (planned)" banner on every page shows its stages (requested, link
+dropped, heartbeat back, parameters readable, done or failed) with the time
+each was reached and the elapsed time of the current one; the status bar's PX4
+item shows the stage and elapsed time instead of the stale fused state, the
+Dashboard's Vehicle panel reads "rebooting" (not degraded) and does not count
+as an issue, and the Runtime page disables boot, start and restart (the daemon
+refuses them meanwhile). The Runtime API reports the link's loss as info, so
+no operator warning is raised. A reboot past the Runtime API's timeout
+(`overdue`) turns the banner and the PX4 item red; a failed or overdue reboot
+is an operator warning. The Flight page's "Flight Controller Reboot" section
+shows the running or last reboot: stages, requested time, duration, the clock
+check after it and the error of a failed one.
+
 Runtime status summary belongs on the main dashboard.
 
 The GUI also includes a dedicated Runtime page for full terminal-replacement

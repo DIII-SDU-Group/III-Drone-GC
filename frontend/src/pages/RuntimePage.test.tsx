@@ -120,6 +120,30 @@ describe("RuntimePage", () => {
     expect(screen.getByRole("checkbox", { name: "Cold restart" })).toBeDisabled();
   });
 
+  it("disables restart and start while the flight controller reboots", () => {
+    const base = state();
+    const rebooting = state({
+      domains: {
+        ...base.domains,
+        flight_data: { px4_reboot: { active: true, state: "returning", id: 1, elapsed_seconds: 14, overdue: false } },
+      },
+    });
+    const reason = "The flight controller is rebooting; boot, start and restart wait until PX4 is back.";
+    const grid = () => within(document.querySelector(".runtime-mutation-grid") as HTMLElement);
+    const { rerender } = render(<RuntimePage state={rebooting} dispatchCommand={vi.fn()} />);
+    expect(grid().getByRole("button", { name: "Restart" })).toHaveAccessibleDescription(reason);
+    expect(grid().getByRole("button", { name: "Stop" })).not.toHaveAccessibleDescription(reason);
+
+    const stopped = state({
+      domains: {
+        ...rebooting.domains,
+        system: { ...base.domains.system, active: false },
+      },
+    });
+    rerender(<RuntimePage state={stopped} dispatchCommand={vi.fn()} />);
+    expect(grid().getByRole("button", { name: "Start" })).toHaveAccessibleDescription(reason);
+  });
+
   it("dispatches exact row and bulk entity scopes with dependency and cold choices", async () => {
     vi.useFakeTimers();
     const dispatch = vi.fn((commandId: string) => response(commandId));

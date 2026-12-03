@@ -46,6 +46,8 @@ import { operationCancelDisabledReason } from "../pages/OperationsPage";
 import { initialRuntimeStoreState, profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
 import { flightDataStatusSummary, px4LogBlocking } from "../format/flightData";
 import { Px4LogDownloadBanner } from "../pages/FlightDataPage";
+import { Px4RebootBanner } from "../pages/Px4RebootStatus";
+import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
 
 export type AppPage =
   | "mission"
@@ -186,6 +188,7 @@ export function AppShell({
           />
         ) : null}
         {currentPage.id !== "flight-data" ? <Px4LogDownloadBanner flightData={state.domains.flight_data} /> : null}
+        <Px4RebootBanner flightData={state.domains.flight_data} />
         {pendingCommand ? (
           <section className="command-transition" role="status">
             <strong>{pendingCommand.status === "accepted" ? "Command accepted" : "Command running"}</strong>
@@ -314,7 +317,13 @@ export function StatusBar({ state, configurationHasPendingEdits = false, onNavig
         value={summary.runtime}
         onClick={() => onNavigate("runtime")}
       />
-      <StatusButton icon={Gauge} label="PX4" value={summary.vehicle} onClick={() => onNavigate("flight")} />
+      <StatusButton
+        icon={Gauge}
+        label="PX4"
+        value={summary.vehicle}
+        onClick={() => onNavigate("flight")}
+        alert={px4Reboot(state.domains.flight_data)?.overdue === true}
+      />
       <StatusButton
         icon={Activity}
         label="Control"
@@ -401,14 +410,19 @@ function statusSummary(state: RuntimeStoreState, configurationHasPendingEdits = 
   const warningCount = state.events.filter((event) => event.severity === "warning" || event.severity === "critical")
     .length;
 
+  // A running flight controller reboot explains a stale PX4 state.
+  const reboot = px4Reboot(state.domains.flight_data);
+
   return {
     runtime: state.connection.connected ? runtimeSummary(system, state.domains.flight_data) : "disconnected",
-    vehicle: [
-      batteryLabel(vehicle?.battery_remaining),
-      armedLabel(vehicle?.armed),
-      vehicle?.nav_state ?? vehicle?.flight_mode ?? "mode unknown",
-      vehicle?.freshness ?? "freshness unknown",
-    ].join(" / "),
+    vehicle: reboot?.active
+      ? px4RebootSummary(reboot)
+      : [
+          batteryLabel(vehicle?.battery_remaining),
+          armedLabel(vehicle?.armed),
+          vehicle?.nav_state ?? vehicle?.flight_mode ?? "mode unknown",
+          vehicle?.freshness ?? "freshness unknown",
+        ].join(" / "),
     control: control?.owner ?? "unknown",
     mission: missionSummary(mission),
     operation: operation?.active_operation_id ?? operation?.status ?? "idle",
@@ -536,6 +550,7 @@ function runtimeSummary(
 ): string {
   const base = `${system?.api_state ?? "api"} / ${system?.daemon_state ?? "daemon"}`;
   if (px4LogBlocking(flightData)) return `${base} / waiting for the PX4 log`;
+  if (px4Reboot(flightData)?.active) return `${base} / PX4 rebooting`;
   if (system?.iii_state && system.iii_state !== "unknown") return `${base} / III ${system.iii_state}`;
   return base;
 }
@@ -558,6 +573,7 @@ function pageModeLabel(page: AppPage, state: RuntimeStoreState): string {
         state.domains.system?.booted === true ? "booted" : "not booted"
       }`;
     case "flight":
+      if (px4Reboot(state.domains.flight_data)?.active) return px4RebootSummary(px4Reboot(state.domains.flight_data));
       return [
         armedLabel(state.domains.vehicle?.armed),
         airLabel(state.domains.vehicle?.in_air),
@@ -605,6 +621,11 @@ function dashboardModeLabel(state: RuntimeStoreState): string {
   if (profileSurfaceUnavailableReason(state, "payload")) {
     absent.add("payload");
   }
+  // The vehicle's stale state is the planned flight controller reboot's.
+  const rebooting = px4RebootPlanned(state.domains.flight_data);
+  if (rebooting) {
+    absent.add("vehicle");
+  }
   const domains = Object.entries(state.domains)
     .filter(([name]) => !absent.has(name))
     .map(([, domain]) => domain);
@@ -616,10 +637,11 @@ function dashboardModeLabel(state: RuntimeStoreState): string {
       Boolean(domain?.degraded_reason) ||
       Boolean(domain?.error_reason),
   ).length;
-  if (issueCount > 0) {
-    return `${issueCount} ${issueCount === 1 ? "issue" : "issues"}`;
+  const issues = issueCount > 0 ? `${issueCount} ${issueCount === 1 ? "issue" : "issues"}` : null;
+  if (rebooting) {
+    return issues ? `PX4 rebooting / ${issues}` : "PX4 rebooting";
   }
-  return "Live status";
+  return issues ?? "Live status";
 }
 
 function title(page: AppPage): string {

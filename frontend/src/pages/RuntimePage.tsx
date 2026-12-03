@@ -11,6 +11,7 @@ import type { CommandResponse } from "../generated/contracts";
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import { runtimeProfile, type RuntimeStoreState } from "../state";
 import { Px4LogDownloadBanner } from "./FlightDataPage";
+import { px4RebootActive } from "../format/px4Reboot";
 
 const RUNTIME_COMMANDS = {
   boot: "runtime.boot",
@@ -409,14 +410,18 @@ function runtimeMutationDisabledReasons(state: RuntimeStoreState): RuntimeMutati
 
   const booted = state.domains.system?.booted;
   const running = state.domains.system?.active;
+  // The system daemon refuses them while the flight controller reboots.
+  const rebooting = px4RebootActive(state.domains.flight_data)
+    ? "The flight controller is rebooting; boot, start and restart wait until PX4 is back."
+    : undefined;
   return {
-    boot: booted === false ? undefined : booted === true ? "System is already booted." : "Boot state is unknown.",
+    boot: booted === false ? rebooting : booted === true ? "System is already booted." : "Boot state is unknown.",
     shutdown: booted === true ? undefined : booted === false ? "System is not booted." : "Boot state is unknown.",
     start:
       booted !== true
         ? "Boot system before starting."
         : running === false
-          ? undefined
+          ? rebooting
           : running === true
             ? "System is already running."
             : "Running state is unknown.",
@@ -432,7 +437,7 @@ function runtimeMutationDisabledReasons(state: RuntimeStoreState): RuntimeMutati
       booted !== true
         ? "System is not booted."
         : running === true
-          ? undefined
+          ? rebooting
           : running === false
             ? "System is not running."
             : "Running state is unknown.",

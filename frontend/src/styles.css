@@ -2083,3 +2083,17 @@ code {
   margin: 0 0 8px;
   color: #c8d1dc;
 }
+
+/* A planned flight controller reboot (iii px4 reboot): information, not a fault. */
+.px4-reboot-banner { margin-top: 12px; border: 1px solid #2f5f8a; border-radius: 8px; background: #e6f0fa; color: #17202a; padding: 12px 14px; }
+.px4-reboot-banner--overdue { border-color: #9b1c31; background: #fde8ec; }
+.px4-reboot-banner strong { font-size: 1.05rem; }
+.px4-reboot-banner p { margin: 4px 0 8px; }
+.px4-reboot-stages { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.px4-reboot-stage { display: grid; gap: 2px; min-width: 128px; padding: 6px 10px; border: 1px solid #c8d1dc; border-radius: 6px; background: #ffffff; color: #6b7a89; }
+.px4-reboot-stage span { font-weight: 700; }
+.px4-reboot-stage small { min-height: 1em; font-size: 0.8rem; }
+.px4-reboot-stage--done { border-color: #0f6b3e; background: #e3f8ed; color: #0c5130; }
+.px4-reboot-stage--current { border-color: #2f5f8a; background: #e6f0fa; color: #17202a; }
+.px4-reboot-stage--failed { border-color: #9b1c31; background: #fde8ec; color: #7f1628; }
+.diagnostic-panel--rebooting .diagnostic-panel__heading span { background: #e6f0fa; color: #1d4466; }

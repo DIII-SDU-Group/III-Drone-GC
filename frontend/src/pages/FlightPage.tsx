@@ -10,6 +10,7 @@ import {
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import { externalVisionRows } from "../format/externalVision";
 import { BodyAlignmentCalibration } from "./BodyAlignmentCalibration";
+import { Px4RebootSection } from "./Px4RebootStatus";
 import { runtimeProfile } from "../state/capabilities";
 import type { CommandResponse, ExternalVisionState } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
@@ -121,6 +122,8 @@ export function FlightPage({
           </div>
         </dl>
       </section>
+
+      <Px4RebootSection flightData={state.domains.flight_data} />
 
       {state.domains.vehicle?.external_vision ? <ExternalVision vision={state.domains.vehicle.external_vision} /> : null}
 

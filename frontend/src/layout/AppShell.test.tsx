@@ -173,6 +173,62 @@ describe("AppShell", () => {
     expect(screen.getAllByRole("alert", { name: "PX4 log download in progress" })).toHaveLength(1);
   });
 
+  it("shows a planned flight controller reboot instead of a vehicle fault", () => {
+    const rebooting = state();
+    rebooting.events = [
+      { event_id: "reboot-1", source: "runtime", transport_source: "runtime", category: "px4_link", severity: "info", message: "PX4's link dropped: the flight controller is rebooting (planned, link dropped, waiting for PX4's heartbeat)" },
+    ];
+    rebooting.domains.vehicle = {
+      armed: false, in_air: false, nav_state: null, freshness: "stale", source_availability: "degraded",
+      degraded_reason: "flight controller rebooting (planned, link dropped, waiting for PX4's heartbeat): PX4 MAVSDK connection lost",
+    };
+    rebooting.domains.flight_data = {
+      ...rebooting.domains.flight_data,
+      px4_link: { connected: false, error: "PX4 heartbeat lost" },
+      px4_reboot: { active: true, state: "returning", id: 1, requested_at: "2026-12-03T19:20:00Z", elapsed_seconds: 14, link_dropped_after_seconds: 1.2, timeout_seconds: 180, overdue: false },
+    };
+    renderAppShell({ state: rebooting });
+
+    const bar = within(screen.getByLabelText("Global runtime status"));
+    expect(bar.getByText("rebooting: waiting for PX4's heartbeat / 14 s")).toBeInTheDocument();
+    expect(bar.getByRole("button", { name: /^PX4/ })).not.toHaveClass("status-item--alert");
+    expect(bar.getByText("nominal")).toBeInTheDocument();
+    expect(bar.getByText("running / active / PX4 rebooting")).toBeInTheDocument();
+    // No operator warning, and the stale vehicle is not a dashboard issue.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.querySelector(".page-context")).toHaveTextContent("PX4 rebooting");
+    const banner = screen.getByLabelText("Flight controller reboot");
+    expect(banner).toHaveTextContent("Flight controller rebooting (planned)");
+    const stages = within(banner).getAllByRole("listitem");
+    expect(stages.map((stage) => stage.getAttribute("data-status"))).toEqual(["done", "done", "current", "pending", "pending"]);
+    expect(stages[1]).toHaveTextContent("Link dropped+1 s");
+    expect(stages[2]).toHaveTextContent("Heartbeat backwaiting, 14 s");
+    const vehiclePanel = screen.getByRole("heading", { name: "Vehicle" }).closest("section")!;
+    expect(vehiclePanel).toHaveClass("diagnostic-panel--rebooting");
+    expect(vehiclePanel).toHaveTextContent("PX4 reboot");
+
+    fireEvent.click(bar.getByRole("button", { name: /^PX4/ }));
+    expect(screen.getByRole("heading", { name: "Flight Controller Reboot" })).toBeInTheDocument();
+    expect(document.querySelector(".page-context")).toHaveTextContent("rebooting: waiting for PX4's heartbeat / 14 s");
+  });
+
+  it("alerts when a flight controller reboot is overdue", () => {
+    const overdue = state();
+    overdue.events = [];
+    overdue.domains.flight_data = {
+      ...overdue.domains.flight_data,
+      px4_link: { connected: false },
+      px4_reboot: { active: true, state: "returning", id: 1, elapsed_seconds: 185, link_dropped_after_seconds: 1.2, timeout_seconds: 180, overdue: true },
+    };
+    renderAppShell({ state: overdue });
+
+    const banner = screen.getByRole("alert", { name: "Flight controller reboot" });
+    expect(banner).toHaveTextContent("Flight controller reboot overdue");
+    expect(banner).toHaveTextContent("PX4 is not back after 3 min 05 s (timeout 3 min 00 s)");
+    const bar = within(screen.getByLabelText("Global runtime status"));
+    expect(bar.getByRole("button", { name: /^PX4/ })).toHaveClass("status-item--alert");
+  });
+
   it("labels configuration unchanged when no edits are pending", () => {
     const unchanged = state();
     unchanged.domains.configuration!.pending_edits = false;

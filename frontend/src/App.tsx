@@ -7,6 +7,7 @@ import { createRuntimeLogsClient } from "./api/logs";
 import { configuredProxyUrl, fetchProxyHealth } from "./api/runtimeProxy";
 import type { WebSocketMessage } from "./generated/contracts";
 import { AppShell } from "./layout";
+import { LiveStreamStalledBanner } from "./layout/LiveStreamBanner";
 import { SessionGate } from "./session/SessionGate";
 import { initialRuntimeStoreState, runtimeStoreReducer } from "./state";
 
@@ -53,6 +54,9 @@ export function App() {
   }, []);
   const handleRuntimeMessage = useCallback((message: WebSocketMessage) => {
     dispatchRuntimeState({ type: "websocket_message", message });
+  }, []);
+  const handleRuntimeStalled = useCallback((silenceMs: number) => {
+    dispatchRuntimeState({ type: "stream_stalled", silence_ms: silenceMs });
   }, []);
   const handleGlobalHold = useCallback(
     () => commandDispatcher("px4.hold"),
@@ -104,7 +108,9 @@ export function App() {
           onRuntimeConnected={handleRuntimeConnected}
           onRuntimeDisconnected={handleRuntimeDisconnected}
           onRuntimeMessage={handleRuntimeMessage}
+          onRuntimeStalled={handleRuntimeStalled}
         />
+        {authenticated ? <LiveStreamStalledBanner connection={runtimeState.connection} /> : null}
         {authenticated ? (
           <AppShell
             state={runtimeState}

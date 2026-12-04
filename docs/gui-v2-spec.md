@@ -185,6 +185,16 @@ command_result: result of an accepted command request
 `iii-runtime-api` may throttle, debounce, or coalesce high-rate ROS updates
 before sending them over the ground-control network.
 
+Every domain the GUI shows must reach it as a patch when it changes; the
+connect-time snapshot alone is never enough (2026-12-04: the payload domain had
+no patch, and the GUI showed gripper open and 0 W while the aircraft reported
+closed and charging, until a page reload). Current cadence: vehicle, control,
+mission, operation, perception, powerline, map and payload twice a second;
+system and flight data checked every second and sent on any change but their
+read times; configuration checked every 2 s and sent on a change (writes
+through the API are sent at once). One failing domain skips only itself in a
+refresh, and a failing refresh tick does not end the stream.
+
 REST is used for commands, session management, metadata, and one-off reads. It
 is not the primary live-state transport.
 
@@ -945,6 +955,11 @@ Disconnected frontend behavior:
 - All commands are disabled while disconnected.
 - The frontend should show state timestamps/freshness indicators.
 - The frontend reconnects automatically with backoff.
+- An open WebSocket that stays silent is not live either: after 5 s without a
+  message the frontend shows a "Live updates stalled" banner on every page and
+  pauses commands, keeping the last values visible; the next message clears
+  it, and after 15 s the frontend reopens the socket for a fresh snapshot. An
+  invalid message also reopens the socket.
 - Disconnect and reconnect events are recorded in the in-memory event log.
 - Commands are never queued while disconnected.
 

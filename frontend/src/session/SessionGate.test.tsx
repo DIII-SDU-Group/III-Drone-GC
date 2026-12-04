@@ -218,4 +218,81 @@ describe("SessionGate", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
     expect(screen.getByText("aircraft-sim-1")).toBeInTheDocument();
   });
+
+  async function connectWith(handlers: {
+    onRuntimeStalled?: (silenceMs: number) => void;
+    onRuntimeDisconnected?: (reason: string) => void;
+    onRuntimeMessage?: () => void;
+  }) {
+    render(
+      <SessionGate
+        proxyUrl="http://localhost:8780"
+        client={createClient()}
+        createWebSocket={(url) => new FakeWebSocket(url) as unknown as WebSocket}
+        {...handlers}
+      />,
+    );
+    await selectDiscoveredRuntime();
+    fireEvent.click(screen.getByLabelText("I confirm this is the intended aircraft and profile"));
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    vi.useFakeTimers();
+    const socket = FakeWebSocket.instances[0];
+    act(() => socket.onopen?.());
+    return socket;
+  }
+
+  function patchEvent() {
+    return {
+      data: JSON.stringify({
+        message_type: "patch",
+        message_id: "vehicle-1",
+        payload: { domain: "vehicle", state: { freshness: "fresh" } },
+      }),
+    } as MessageEvent;
+  }
+
+  it("reports a silent state stream as stalled and reopens it for a fresh snapshot", async () => {
+    const onRuntimeStalled = vi.fn();
+    const onRuntimeDisconnected = vi.fn();
+    const onRuntimeMessage = vi.fn();
+    const socket = await connectWith({ onRuntimeStalled, onRuntimeDisconnected, onRuntimeMessage });
+
+    act(() => vi.advanceTimersByTime(4000));
+    act(() => socket.onmessage?.(patchEvent()));
+    expect(onRuntimeMessage).toHaveBeenCalledTimes(1);
+    // An update restarts the silence count.
+    act(() => vi.advanceTimersByTime(4000));
+    expect(onRuntimeStalled).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(onRuntimeStalled).toHaveBeenLastCalledWith(6000);
+    expect(socket.close).not.toHaveBeenCalled();
+
+    // Still silent: the socket is replaced, not left open and frozen.
+    act(() => vi.advanceTimersByTime(9000));
+    expect(onRuntimeDisconnected).toHaveBeenCalledWith("No runtime update for 15 s; reconnecting.");
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    act(() => socket.triggerClose());
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(onRuntimeDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it("reopens the state stream after an invalid message instead of staying disconnected", async () => {
+    const onRuntimeDisconnected = vi.fn();
+    const socket = await connectWith({ onRuntimeDisconnected });
+
+    act(() => socket.onmessage?.({ data: "{not json" } as MessageEvent));
+
+    expect(onRuntimeDisconnected).toHaveBeenCalledWith("Received invalid runtime WebSocket message; reconnecting.");
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
 });

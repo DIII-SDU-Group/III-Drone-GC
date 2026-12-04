@@ -3,6 +3,7 @@ export {
   canQueueCommand,
   initialRuntimeStoreState,
   runtimeStoreReducer,
+  streamStalledReason,
 } from "./runtimeStore";
 export {
   customOperationUnavailableReason,

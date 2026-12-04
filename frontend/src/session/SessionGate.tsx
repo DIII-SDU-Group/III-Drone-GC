@@ -20,12 +20,19 @@ import type { WebSocketMessage } from "../generated/contracts";
 
 const HEARTBEAT_INTERVAL_MS = 2000;
 const WEBSOCKET_RECONNECT_DELAY_MS = 1000;
+// The runtime patches the vehicle state twice a second. Silent this long, the
+// live state is shown as stalled (commands paused); silent this long, the
+// socket is reopened for a fresh snapshot.
+export const LIVE_STREAM_STALE_MS = 5000;
+export const LIVE_STREAM_RECONNECT_MS = 15000;
+const LIVE_STREAM_CHECK_MS = 1000;
 const CLIENT_LABEL = "iii-gc-v2-browser";
 const noopAuthenticated = () => undefined;
 const noopSessionToken = () => undefined;
 const noopRuntimeMessage = () => undefined;
 const noopRuntimeConnected = () => undefined;
 const noopRuntimeDisconnected = () => undefined;
+const noopRuntimeStalled = () => undefined;
 const defaultCreateWebSocket = (url: string) => new WebSocket(url);
 
 type ConnectionStatus = "prelogin" | "restoring" | "selected" | "authenticated" | "disconnected";
@@ -39,6 +46,8 @@ export type SessionGateProps = {
   onRuntimeMessage?: (message: WebSocketMessage) => void;
   onRuntimeConnected?: () => void;
   onRuntimeDisconnected?: (reason: string) => void;
+  // The socket is open but nothing arrived for this long.
+  onRuntimeStalled?: (silenceMs: number) => void;
   client?: GcProxyClient;
   createWebSocket?: (url: string) => WebSocket;
 };
@@ -52,6 +61,7 @@ export function SessionGate({
   onRuntimeMessage = noopRuntimeMessage,
   onRuntimeConnected = noopRuntimeConnected,
   onRuntimeDisconnected = noopRuntimeDisconnected,
+  onRuntimeStalled = noopRuntimeStalled,
   client,
   createWebSocket = defaultCreateWebSocket,
 }: SessionGateProps) {
@@ -124,6 +134,7 @@ export function SessionGate({
           onMessage: onRuntimeMessage,
           onOpen: onRuntimeConnected,
           onClose: onRuntimeDisconnected,
+          onStalled: onRuntimeStalled,
         });
       })
       .catch((reason: unknown) => {
@@ -139,7 +150,7 @@ export function SessionGate({
       active = false;
       closeStateSocket(websocketRef, websocketReconnectRef);
     };
-  }, [createWebSocket, onRuntimeConnected, onRuntimeDisconnected, onRuntimeMessage, proxyClient, proxyUrl, session]);
+  }, [createWebSocket, onRuntimeConnected, onRuntimeDisconnected, onRuntimeMessage, onRuntimeStalled, proxyClient, proxyUrl, session]);
 
   useEffect(() => {
     if (!session || status !== "authenticated") {
@@ -376,31 +387,68 @@ function openStateSocket(
     onMessage: (message: WebSocketMessage) => void;
     onOpen: () => void;
     onClose: (reason: string) => void;
+    onStalled: (silenceMs: number) => void;
   },
 ) {
   closeStateSocket(ref, reconnectRef);
   const socket = createWebSocket(buildProxyWebSocketUrl(proxyUrl, "ws", token));
   ref.current = socket;
-  socket.onopen = () => handlers.onOpen();
-  socket.onmessage = (event) => {
-    try {
-      handlers.onMessage(JSON.parse(String(event.data)) as WebSocketMessage);
-    } catch {
-      handlers.onClose("Received invalid runtime WebSocket message.");
+  let lastMessageAt = Date.now();
+  let watchdog: number | null = null;
+  const stopWatchdog = () => {
+    if (watchdog !== null) {
+      window.clearInterval(watchdog);
+      watchdog = null;
     }
   };
-  socket.onerror = () => handlers.onClose("Runtime WebSocket error.");
-  socket.onclose = () => {
+  // Mark the state disconnected and open a new socket: its first message is
+  // a full snapshot, so nothing missed on this one stays shown.
+  const reopen = (reason: string) => {
+    stopWatchdog();
     if (ref.current !== socket) {
       return;
     }
     ref.current = null;
-    handlers.onClose("Runtime WebSocket closed.");
+    handlers.onClose(reason);
     reconnectRef.current = window.setTimeout(() => {
       reconnectRef.current = null;
       openStateSocket(proxyUrl, token, createWebSocket, ref, reconnectRef, handlers);
     }, WEBSOCKET_RECONNECT_DELAY_MS);
   };
+  socket.onopen = () => {
+    lastMessageAt = Date.now();
+    handlers.onOpen();
+    stopWatchdog();
+    watchdog = window.setInterval(() => {
+      if (ref.current !== socket) {
+        stopWatchdog();
+        return;
+      }
+      const silenceMs = Date.now() - lastMessageAt;
+      if (silenceMs >= LIVE_STREAM_RECONNECT_MS) {
+        reopen(`No runtime update for ${Math.round(silenceMs / 1000)} s; reconnecting.`);
+        socket.close();
+      } else if (silenceMs >= LIVE_STREAM_STALE_MS) {
+        handlers.onStalled(silenceMs);
+      }
+    }, LIVE_STREAM_CHECK_MS);
+  };
+  socket.onmessage = (event) => {
+    lastMessageAt = Date.now();
+    let message: WebSocketMessage;
+    try {
+      message = JSON.parse(String(event.data)) as WebSocketMessage;
+    } catch {
+      // Marked disconnected with the socket left open, the state stayed
+      // "disconnected" until a page reload; a new socket starts from a snapshot.
+      reopen("Received invalid runtime WebSocket message; reconnecting.");
+      socket.close();
+      return;
+    }
+    handlers.onMessage(message);
+  };
+  socket.onerror = () => handlers.onClose("Runtime WebSocket error.");
+  socket.onclose = () => reopen("Runtime WebSocket closed.");
 }
 
 function closeStateSocket(ref: MutableRefObject<WebSocket | null>, reconnectRef: MutableRefObject<number | null>) {

@@ -228,3 +228,67 @@ def test_opti_track_ground_control_accepts_only_the_pinned_opti_track_runtime():
     assert validated.profile == "opti_track"
     assert validated.runtime_id == "iii-runtime"
     assert validated.system_id == "iii-drone"
+
+
+def test_a_pinned_identity_mismatch_names_the_pin_file_and_the_fix():
+    endpoint = _endpoint()
+    discovery = RuntimeDiscoveryService(provider=StaticDiscoveryProvider([endpoint]))
+    discovery.list_runtimes()
+    real = _identity(profile="real", runtime_id="iii-runtime", system_id="iii-drone")
+    manager = RuntimeTargetManager(
+        discovery=discovery,
+        identity_client=_FakeIdentityClient({endpoint.base_url: real}),
+        expected_runtime_id="iii-runtime",
+        expected_system_id="iii-drone",
+        expected_profile="opti_track",
+        pin_file="/home/operator/.config/iii-ground-control.env",
+    )
+    app = create_app(
+        settings=GCProxySettings(proxy_id="gc-test", proxy_name="GC Test Proxy"),
+        discovery_service=discovery,
+        target_manager=manager,
+    )
+
+    response = TestClient(app).post("/runtime/target/select", json={"endpoint_id": endpoint.endpoint_id})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "runtime target identity mismatch: expected profile 'opti_track', got 'real'. "
+        "This ground computer pins the aircraft in /home/operator/.config/iii-ground-control.env. "
+        "If this is the intended aircraft (for example re-provisioned with another profile), "
+        "set III_GC_EXPECTED_PROFILE=real in that file and run 'iii gc restart'; "
+        "'iii host provision --profile real' run from this computer updates the profile pin itself."
+    )
+    assert manager.state().selected is None
+
+
+def test_an_id_mismatch_names_the_lines_to_change_and_the_default_pin_file():
+    endpoint = _endpoint()
+    discovery = RuntimeDiscoveryService(provider=StaticDiscoveryProvider([endpoint]))
+    discovery.list_runtimes()
+    manager = RuntimeTargetManager(
+        discovery=discovery,
+        identity_client=_FakeIdentityClient(
+            {endpoint.base_url: _identity(profile="real", runtime_id="other-runtime", system_id="iii-drone")}
+        ),
+        expected_runtime_id="iii-runtime",
+        expected_system_id="iii-drone",
+        expected_profile="real",
+    )
+
+    with pytest.raises(ValueError) as exc_info:
+        manager.validate_endpoint(endpoint.endpoint_id)
+
+    message = str(exc_info.value)
+    assert "expected runtime_id 'iii-runtime', got 'other-runtime'" in message
+    assert "pins the aircraft in ~/.config/iii-ground-control.env" in message
+    assert "set III_GC_EXPECTED_RUNTIME_ID=other-runtime in that file" in message
+    assert "iii host provision" not in message
+
+
+def test_the_proxy_settings_take_the_pin_file_from_the_launcher(monkeypatch):
+    monkeypatch.delenv("III_GC_EXPECTED_PROFILE", raising=False)
+    monkeypatch.delenv("III_GC_ENV_FILE", raising=False)
+    assert GCProxySettings.from_env().pin_file == "~/.config/iii-ground-control.env"
+    monkeypatch.setenv("III_GC_ENV_FILE", "/home/operator/.config/iii-ground-control.env")
+    assert GCProxySettings.from_env().pin_file == "/home/operator/.config/iii-ground-control.env"

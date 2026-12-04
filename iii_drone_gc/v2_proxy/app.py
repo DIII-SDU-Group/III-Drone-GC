@@ -30,7 +30,12 @@ from .proxy import (
     build_upstream_ws_url,
     filtered_request_headers,
 )
-from .targets import RuntimeTargetManager, RuntimeTargetState, TargetSelectionRequest
+from .targets import (
+    DEFAULT_PIN_FILE,
+    RuntimeTargetManager,
+    RuntimeTargetState,
+    TargetSelectionRequest,
+)
 
 
 # Profiles that fly a physical aircraft: the operator must pin its identity.
@@ -46,6 +51,8 @@ class GCProxySettings:
     expected_runtime_id: str | None = None
     expected_system_id: str | None = None
     expected_profile: str | None = None
+    # The ground computer's pin file, named in identity-mismatch messages.
+    pin_file: str = DEFAULT_PIN_FILE
     runtime_request_timeout_s: float = 180.0
     maintenance_drain_file: str | None = None
 
@@ -97,6 +104,7 @@ class GCProxySettings:
             expected_runtime_id=expected_runtime_id,
             expected_system_id=expected_system_id,
             expected_profile=expected_profile,
+            pin_file=os.environ.get("III_GC_ENV_FILE") or DEFAULT_PIN_FILE,
             runtime_request_timeout_s=runtime_request_timeout_s,
             maintenance_drain_file=maintenance_drain_file,
         )
@@ -126,6 +134,7 @@ def create_app(
         expected_runtime_id=proxy_settings.expected_runtime_id,
         expected_system_id=proxy_settings.expected_system_id,
         expected_profile=proxy_settings.expected_profile,
+        pin_file=proxy_settings.pin_file,
     )
     runtime_http_proxy = proxy_http_client or HttpxProxyHttpClient(
         timeout_s=proxy_settings.runtime_request_timeout_s

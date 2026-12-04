@@ -15,6 +15,8 @@ services:
       III_GC_EXPECTED_RUNTIME_ID: ${III_GC_EXPECTED_RUNTIME_ID:-}
       III_GC_EXPECTED_SYSTEM_ID: ${III_GC_EXPECTED_SYSTEM_ID:-}
       III_GC_EXPECTED_PROFILE: ${III_GC_EXPECTED_PROFILE:-}
+      # The host file that pins these, named in identity-mismatch messages.
+      III_GC_ENV_FILE: ${III_GC_ENV_FILE:-~/.config/iii-ground-control.env}
     restart: "no"
 
   frontend:

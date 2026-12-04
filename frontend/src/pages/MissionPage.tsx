@@ -4,6 +4,7 @@ import type { RuntimeCommandDispatcher } from "../api/commands";
 import { MapView } from "../components/MapView";
 import { PressAndHoldButton, ToastRegion, type CommandResult, type ToastMessage } from "../components";
 import { gripperStateLabel } from "../format/gripper";
+import { formatOverviewAge, overviewAgeSeconds, overviewCaptureKey, staleOverviews, staleOverviewWarning } from "../format/overviewAge";
 import type { CommandResponse, InspectionPreflightItem, MapState } from "../generated/contracts";
 import { profileCapabilities, profileSurfaceUnavailableReason, runtimeProfile, type RuntimeStoreState } from "../state";
 
@@ -40,6 +41,8 @@ export function MissionPage({
   const [catalogMessage, setCatalogMessage] = useState<string | null>(null);
   const [catalogRefreshing, setCatalogRefreshing] = useState(false);
   const [catalogSelecting, setCatalogSelecting] = useState(false);
+  // The operator's confirmation of old overviews, for exactly these captures.
+  const [confirmedOverviewKey, setConfirmedOverviewKey] = useState<string | null>(null);
   const mission = state.domains.mission;
   const vehicle = state.domains.vehicle;
   const system = state.domains.system;
@@ -70,6 +73,17 @@ export function MissionPage({
   const overviewRestriction = profileSurfaceUnavailableReason(state, "overviews");
   const payloadRestriction = profileSurfaceUnavailableReason(state, "payload");
   const intentRestriction = profileSurfaceUnavailableReason(state, "cable_intents");
+  // An overview older than the runtime's threshold may come from an earlier
+  // RTK base session: starting a mission that uses it needs a confirmation.
+  const missionUsesOverviews = !overviewRestriction
+    && (ownedModeKey === "inspection_demo" || stringList(mission?.latest?.required_capabilities).includes("overview"));
+  const overviewAgeWarning = missionUsesOverviews
+    ? staleOverviewWarning(staleOverviews(state.domains.powerline), state.domains.powerline?.overview_capture_max_age_s)
+    : undefined;
+  const overviewKey = overviewCaptureKey(state.domains.powerline);
+  const overviewAgeConfirmed = confirmedOverviewKey === overviewKey;
+  const startDisabledReason = startReason
+    ?? (overviewAgeWarning && !overviewAgeConfirmed ? `Confirm the old overviews first: ${overviewAgeWarning}` : undefined);
   const applyCatalogReason = catalogMutationReason
     ?? (catalogEntries.length === 0 ? "Refresh installed missions before selecting one." : undefined)
     ?? (!pendingCatalogId ? "Select a compatible installed mission." : undefined);
@@ -172,11 +186,26 @@ export function MissionPage({
           />
           <PressAndHoldButton
             label={startLabel}
-            disabledReason={startReason}
+            disabledReason={startDisabledReason}
             onConfirm={() => void run("mission.activate", { mode_key: ownedModeKey })}
           />
         </div>
       </section>
+
+      {overviewAgeWarning && !missionInProgress ? (
+        <section className="workflow-section overview-age-warning" aria-label="Old overviews">
+          <p className="control-reason" role="alert">{overviewAgeWarning}</p>
+          <label className="check-field" htmlFor="overview-age-confirmation">
+            <input
+              id="overview-age-confirmation"
+              type="checkbox"
+              checked={overviewAgeConfirmed}
+              onChange={(event) => setConfirmedOverviewKey(event.target.checked ? overviewKey : null)}
+            />
+            These overviews were captured in the current RTK base session; start with them
+          </label>
+        </section>
+      ) : null}
 
       {systemStartStages.length ? (
         <section className="system-start-progress" aria-label="Aircraft system start progress">
@@ -204,7 +233,7 @@ export function MissionPage({
                 detail={preparation.approvedAt ? `Acknowledged ${formatTime(preparation.approvedAt)}` : undefined}
                 action={<button type="button" onClick={onOpenPerception}>Review perception</button>}
               />
-              <Check labels={["Powerline overview stored", "Powerline overview not stored", "Powerline overview state unknown"]} value={preparation.storedOverviewValid} detail={preparation.storedOverviewSource} />
+              <Check labels={["Powerline overview stored", "Powerline overview not stored", "Powerline overview state unknown"]} value={preparation.storedOverviewValid} detail={overviewDetail(preparation.storedOverviewSource, preparation.storedOverviewCapturedAt)} />
               <Check labels={["Endpoint 1 captured", "Endpoint 1 not captured", "Endpoint 1 state unknown"]} value={preparation.pylonKnown ? preparation.pylonIds.includes(1) : undefined} />
               <Check labels={["Endpoint 2 captured", "Endpoint 2 not captured", "Endpoint 2 state unknown"]} value={preparation.pylonKnown ? preparation.pylonIds.includes(2) : undefined} />
               <Check labels={["Corridor geometry valid", "Corridor geometry invalid", "Corridor geometry state unknown"]} value={preparation.eligibility?.evaluable} />
@@ -398,6 +427,16 @@ function missionStartDisabledReason(state: RuntimeStoreState, ownedModeKey: stri
   return undefined;
 }
 
+function overviewDetail(source: string | undefined, capturedAt: string | null | undefined): string | undefined {
+  const age = overviewAgeSeconds(capturedAt);
+  if (age == null) return source;
+  return `${source ?? "unknown source"}; captured ${formatOverviewAge(age)} ago`;
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
 function failedHardPreflight(mission: RuntimeStoreState["domains"]["mission"]) {
   return failedHardPreflightItems(mission?.preflight?.items);
 }
@@ -414,6 +453,7 @@ function preparationEvidence(state: RuntimeStoreState, approvedAt: string | null
     approvedAt,
     storedOverviewValid: powerline?.stored_overview_valid,
     storedOverviewSource: powerline?.stored_overview_source,
+    storedOverviewCapturedAt: powerline?.stored_overview_capture?.captured_at ?? null,
     pylonKnown: Boolean(powerline?.pylon_overview),
     pylonValid: powerline?.pylon_overview?.valid,
     pylonIds: powerline?.pylon_overview?.pylon_ids ?? [],

@@ -87,15 +87,24 @@ safety justification.
   are not used.
 - [ ] Operator starts PL mapper and visually approves fresh live vector geometry
   in both the spatial and orthogonal projection-plane views.
-- [ ] Operator stores the powerline overview. The GUI shows its global/GNSS
-  persistence metadata, capture time, validity, and source.
+- [ ] The RTK base survey-in is complete and PX4 reports RTK fixed; before
+  that, *Store approved overview* is refused with `RTK not fixed: ...`.
+- [ ] Operator stores the powerline overview. The GUI shows its capture record
+  (UTC capture time and age, profile, RTK fix with eph/epv, flight id), the PX4
+  origin it is projected into, validity, and source.
 - [ ] Safety pilot manually flies to pylon endpoint 1; operator captures slot 1
-  and verifies the current aircraft position and timestamp.
+  and verifies the current aircraft position and its capture record (time, RTK
+  fixed).
 - [ ] Safety pilot manually flies to pylon endpoint 2; operator captures slot 2
   and verifies both stored endpoint IDs and the derived span.
 - [ ] A repeated component capture replaces that component only; clear removes
   both pylon endpoints after confirmation. Restore a valid two-pylon overview
   before continuing.
+- [ ] *Clear powerline overview* removes the stored powerline overview after
+  confirmation; store it again before continuing.
+- [ ] With an overview older than 12 h, the Mission page shows the
+  earlier-base-session warning and Start stays disabled until the operator
+  confirms it for exactly those captures.
 - [ ] Mapper/overview/pylon mutations are rejected while Mission owns control.
 
 ### Activation Geometry

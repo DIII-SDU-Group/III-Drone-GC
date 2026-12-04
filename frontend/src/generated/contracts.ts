@@ -568,6 +568,31 @@ export interface OptiTrackCalibrationState {
   persist_message?: string | null;
 }
 
+export interface OverviewCapture {
+  format_version?: number;
+  profile?: string;
+  captured_at?: string | null;
+  flight_id?: string;
+  source?: string;
+  capture_origin?: OverviewOrigin;
+  gnss_fix_type?: number;
+  gnss_fix?: string;
+  gnss_eph_m?: number | null;
+  gnss_epv_m?: number | null;
+  position_eph_m?: number | null;
+  position_epv_m?: number | null;
+  dead_reckoning?: boolean;
+  item_count?: number;
+}
+
+export interface OverviewOrigin {
+  valid?: boolean;
+  ref_timestamp_us?: number;
+  ref_lat_deg?: number | null;
+  ref_lon_deg?: number | null;
+  ref_alt_m?: number | null;
+}
+
 export interface ParameterApplyResult {
   node_id: string;
   name: string;
@@ -703,6 +728,11 @@ export interface PowerlineDomainState {
   stored_overview_source?: string;
   stored_overview_valid?: boolean;
   stored_overview_gnss_only?: boolean;
+  stored_overview_profile?: string;
+  stored_overview_world_origin?: OverviewOrigin;
+  stored_overview_capture?: OverviewCapture | null;
+  stored_overview_degraded_reason?: string | null;
+  overview_capture_max_age_s?: number;
 }
 
 export interface PowerlineFrameStatus {
@@ -767,6 +797,9 @@ export interface PylonOverviewStatus {
   source_timestamp?: string | null;
   freshness?: Freshness;
   degraded_reason?: string | null;
+  profile?: string;
+  world_origin?: OverviewOrigin;
+  captures?: Array<OverviewCapture>;
 }
 
 export type RestartRequired = "none" | "node" | "runtime";

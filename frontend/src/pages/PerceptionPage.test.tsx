@@ -257,4 +257,44 @@ describe("PerceptionPage", () => {
     act(() => vi.advanceTimersByTime(1500));
     expect(dispatchCommand).toHaveBeenCalledWith("pylon.overview.clear", undefined);
   });
+
+  it("shows how each overview was captured, warns when it is old, and clears the powerline overview", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-04T23:00:00Z"));
+    const populated = state();
+    populated.domains.powerline = {
+      ...populated.domains.powerline!,
+      stored_overview_valid: true,
+      stored_overview_profile: "real",
+      stored_overview_capture: {
+        captured_at: "2026-12-04T09:00:00Z",
+        profile: "real",
+        gnss_fix: "RTK fixed",
+        gnss_eph_m: 0.014,
+        gnss_epv_m: 0.021,
+        flight_id: "2026-12-04T08-58-01Z",
+      },
+      stored_overview_world_origin: { valid: true, ref_timestamp_us: 5000000, ref_lat_deg: 55.3675, ref_lon_deg: 10.4312, ref_alt_m: 12 },
+      overview_capture_max_age_s: 12 * 3600,
+      pylon_overview: {
+        ...populated.domains.powerline!.pylon_overview,
+        pylon_count: 1,
+        pylon_ids: [1],
+        pylons: [{ id: 1, x: 2, y: 3 }],
+        captures: [{ captured_at: "2026-12-04T22:00:00Z", profile: "real", gnss_fix: "RTK fixed", gnss_eph_m: 0.02, gnss_epv_m: 0.03 }],
+      },
+    };
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "clear-1", command_id: "powerline.overview.clear", accepted: true });
+    render(<PerceptionPage state={populated} dispatchCommand={dispatchCommand} />);
+
+    expect(screen.getByText(/2026-12-04 09:00:00 UTC \(14\.0 h ago\); real; RTK fixed, eph 0\.01 m/)).toBeInTheDocument();
+    expect(screen.getByText(/Captured 2026-12-04 22:00:00 UTC \(60 min ago\)/)).toBeInTheDocument();
+    expect(screen.getByText("55.3675000, 10.4312000, 12.00 m")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Power-line overview captured 14.0 h ago");
+    expect(screen.getByRole("alert")).toHaveTextContent("Captured in an earlier base session? Recapture");
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Clear powerline overview" }));
+    act(() => vi.advanceTimersByTime(1500));
+    expect(dispatchCommand).toHaveBeenCalledWith("powerline.overview.clear", undefined);
+  });
 });

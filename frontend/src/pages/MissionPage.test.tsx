@@ -167,6 +167,51 @@ describe("MissionPage", () => {
     expect(screen.queryByText("sha256:abc")).not.toBeInTheDocument();
   });
 
+  it("asks for a confirmation before starting with overviews from an earlier base session", () => {
+    vi.setSystemTime(new Date("2026-12-04T23:00:00Z"));
+    const state = readyState();
+    state.domains.powerline!.stored_overview_capture = { captured_at: "2026-12-04T09:00:00Z", gnss_fix: "RTK fixed" };
+    state.domains.powerline!.pylon_overview!.captures = [{ captured_at: "2026-12-04T22:00:00Z" }, { captured_at: "2026-12-04T22:10:00Z" }];
+    state.domains.powerline!.overview_capture_max_age_s = 12 * 3600;
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "mission-1", command_id: "mission.activate", accepted: true });
+    const { rerender } = render(<MissionPage state={state} dispatchCommand={dispatchCommand} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Power-line overview captured 14.0 h ago");
+    expect(screen.getByRole("alert")).toHaveTextContent("Captured in an earlier base session? Recapture");
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Start Inspection" }));
+    act(() => vi.advanceTimersByTime(1500));
+    expect(dispatchCommand).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText(/captured in the current RTK base session/));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Start Inspection" }));
+    act(() => vi.advanceTimersByTime(1500));
+    expect(dispatchCommand).toHaveBeenCalledWith("mission.activate", { mode_key: "inspection_demo" });
+
+    // A confirmation covers those captures only: a new capture asks again.
+    dispatchCommand.mockClear();
+    const recaptured = readyState();
+    recaptured.domains.powerline!.stored_overview_capture = { captured_at: "2026-12-04T09:30:00Z" };
+    recaptured.domains.powerline!.overview_capture_max_age_s = 12 * 3600;
+    rerender(<MissionPage state={recaptured} dispatchCommand={dispatchCommand} />);
+    expect(screen.getByLabelText(/captured in the current RTK base session/)).not.toBeChecked();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Start Inspection" }));
+    act(() => vi.advanceTimersByTime(1500));
+    expect(dispatchCommand).not.toHaveBeenCalled();
+  });
+
+  it("starts without a confirmation when the overviews are recent", () => {
+    vi.setSystemTime(new Date("2026-12-04T11:00:00Z"));
+    const state = readyState();
+    state.domains.powerline!.stored_overview_capture = { captured_at: "2026-12-04T10:00:00Z" };
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "mission-1", command_id: "mission.activate", accepted: true });
+    render(<MissionPage state={state} dispatchCommand={dispatchCommand} />);
+    expect(screen.queryByLabelText(/captured in the current RTK base session/)).not.toBeInTheDocument();
+    expect(screen.getByText(/live_mapper_store; captured 60 min ago/)).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Start Inspection" }));
+    act(() => vi.advanceTimersByTime(1500));
+    expect(dispatchCommand).toHaveBeenCalledWith("mission.activate", { mode_key: "inspection_demo" });
+  });
+
   it("starts a cold aircraft system through one canonical boot-and-start command and shows stages", async () => {
     const state = readyState();
     state.domains.system = { ...state.domains.system, booted: false, active: false, latest: { profile: "sim" } };

@@ -13,7 +13,6 @@ operator commands behind simpler Python methods.
 # ROS2:
 import rclpy
 from rclpy.node import Node
-from rclpy.action import ActionClient
 from rclpy.qos import QoSProfile, QoSReliabilityPolicy, QoSHistoryPolicy, QoSDurabilityPolicy
 
 from tf2_ros.buffer import Buffer
@@ -21,10 +20,9 @@ from tf2_ros.transform_listener import TransformListener
 
 ###############################################################################
 # ROS2 interfaces:
-from sensor_msgs.msg import Image
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Path
-from std_msgs.msg import Int16, Float32, String
+from std_msgs.msg import Float32
 from rcl_interfaces.msg import ParameterEvent, Parameter
 
 ###############################################################################
@@ -35,6 +33,7 @@ from iii_drone_interfaces.msg import (
     Target,
     StringStamped,
     Powerline,
+    SingleLine,
     ChargerOperatingMode,
     ChargerStatus,
     GripperStatus,
@@ -42,12 +41,12 @@ from iii_drone_interfaces.msg import (
     
 )
 from iii_drone_interfaces.srv import GripperCommand
-from iii_drone_interfaces.srv import PLMapperCommand, UpdatePowerlineOverview, OverrideMissionSpecification
+from iii_drone_interfaces.srv import PLMapperCommand, SelectMissionCatalogEntry, UpdatePowerlineOverview
 from iii_drone_interfaces.srv import GetParameterYaml, GetDeclaredParameters, SaveParameters, GetParameterFiles, LoadParameters, SetParameterFromGC, GetCurrentParameterFile
 
 ###############################################################################
 # Custom modules:
-from iii_drone_core.utils.math import *
+from iii_drone_core.utils.math import quatToMat
 try:
     from iii_drone_mission.operations_client import OperationsClient
 except ModuleNotFoundError:
@@ -59,9 +58,25 @@ import numpy as np
 
 ###############################################################################
 # Python:
-import os
 from threading import Lock
 import yaml
+
+###############################################################################
+# Helpers
+###############################################################################
+
+def _gripper_response_name(code) -> str:
+    """The GripperCommand response code's constant name, e.g. REFUSED."""
+    for name in (
+        "GRIPPER_COMMAND_RESPONSE_SUCCESS",
+        "GRIPPER_COMMAND_RESPONSE_INVALID_COMMAND",
+        "GRIPPER_COMMAND_RESPONSE_ERROR",
+        "GRIPPER_COMMAND_RESPONSE_TIMEOUT",
+        "GRIPPER_COMMAND_RESPONSE_REFUSED",
+    ):
+        if getattr(GripperCommand.Response, name, None) == code:
+            return name[len("GRIPPER_COMMAND_RESPONSE_"):]
+    return f"response {code}"
 
 ###############################################################################
 # Class
@@ -154,9 +169,9 @@ class IIIGCNode(Node):
         self.pl_mapper_command_srv_client = self.create_client(PLMapperCommand, "/perception/pl_mapper/pl_mapper_command")
 
         self.update_powerline_overview_srv_client = self.create_client(UpdatePowerlineOverview, "/mission/powerline_overview_provider/update_powerline_overview")
-        self.override_mission_specification_srv_client = self.create_client(
-            OverrideMissionSpecification,
-            "/mission/mission_executor/override_mission_specification",
+        self.select_mission_catalog_entry_srv_client = self.create_client(
+            SelectMissionCatalogEntry,
+            "/mission/mission_executor/select_mission_catalog_entry",
         )
         self.operations_client = OperationsClient(self) if OperationsClient is not None else None
 
@@ -798,28 +813,10 @@ class IIIGCNode(Node):
         )
         return cancelled
 
-    def send_open_gripper_command(self):
-        print("Sending open gripper command")
-
-        if self.action_status_lock_.acquire(blocking=True):
-            self.current_action = "OpenGripper"
-            self.action_status = "Waiting for reply"
-            self.action_status_lock_.release()
-
-        gripper_status = self.get_gripper_status()
-
-        if not self.gripper_command_srv_client.wait_for_service(timeout_sec=5.0):
-            if self.action_status_lock_.acquire(blocking=True):
-                self.action_status = "Cancelled"
-                self.action_status_lock_.release()
-
-            return
-
-        req = GripperCommand.Request()
-        req.gripper_command = GripperCommand.Request.GRIPPER_COMMAND_OPEN
-
-        future = self.gripper_command_srv_client.call_async(req)
-        future.add_done_callback(self.gripper_command_response_callback)
+    # The legacy GUI has no Open gripper command (2026-12-04): opening the
+    # magnetic gripper of an aircraft perched on a cable drops it. Open is sent
+    # only through the onboard gate (GUI v2 / Runtime, the charger/gripper
+    # node's OPEN gate) or, on the bench, `iii payload gripper open --bench`.
 
     def send_close_gripper_command(self):
         print("Sending close gripper command")
@@ -828,8 +825,6 @@ class IIIGCNode(Node):
             self.current_action = "CloseGripper"
             self.action_status = "Waiting for reply"
             self.action_status_lock_.release()
-
-        gripper_status = self.get_gripper_status()
 
         if not self.gripper_command_srv_client.wait_for_service(timeout_sec=5.0):
             if self.action_status_lock_.acquire(blocking=True):
@@ -848,8 +843,15 @@ class IIIGCNode(Node):
         response: GripperCommand.Response = future.result()
 
         if response.gripper_command_response != GripperCommand.Response.GRIPPER_COMMAND_RESPONSE_SUCCESS:
+            # The node says why (REFUSED by its gate, ERROR when the board
+            # link is down); show it instead of a bare "Cancelled".
+            status = _gripper_response_name(response.gripper_command_response)
+            message = str(getattr(response, "message", "") or "").strip()
+            if message:
+                status = f"{status}: {message}"
+            print(f"Gripper command not executed: {status}")
             if self.action_status_lock_.acquire(blocking=True):
-                self.action_status = "Cancelled"
+                self.action_status = status
                 self.action_status_lock_.release()
 
         else:
@@ -982,27 +984,27 @@ class IIIGCNode(Node):
                 self.action_status = "Failed"
                 self.action_status_lock_.release()
 
-    def send_override_mission_specification_command(self, mission_specification_file: str = "", use_default: bool = False):
+    def send_select_mission_catalog_entry_command(self, catalog_id: str = "", use_default: bool = False):
         if self.action_status_lock_.acquire(blocking=True):
-            self.current_action = "OverrideMissionSpecification"
+            self.current_action = "SelectMissionCatalogEntry"
             self.action_status = "Waiting for reply"
             self.action_status_lock_.release()
 
-        if not self.override_mission_specification_srv_client.wait_for_service(timeout_sec=5.0):
+        if not self.select_mission_catalog_entry_srv_client.wait_for_service(timeout_sec=5.0):
             if self.action_status_lock_.acquire(blocking=True):
                 self.action_status = "Cancelled"
                 self.action_status_lock_.release()
             return
 
-        request = OverrideMissionSpecification.Request()
-        request.mission_specification_file = mission_specification_file
+        request = SelectMissionCatalogEntry.Request()
+        request.catalog_id = catalog_id
         request.use_default = use_default
 
-        future = self.override_mission_specification_srv_client.call_async(request)
-        future.add_done_callback(self.override_mission_specification_response_callback)
+        future = self.select_mission_catalog_entry_srv_client.call_async(request)
+        future.add_done_callback(self.select_mission_catalog_entry_response_callback)
 
-    def override_mission_specification_response_callback(self, future: rclpy.Future):
-        response: OverrideMissionSpecification.Response = future.result()
+    def select_mission_catalog_entry_response_callback(self, future: rclpy.Future):
+        response: SelectMissionCatalogEntry.Response = future.result()
 
         if response.success:
             if self.action_status_lock_.acquire(blocking=True):

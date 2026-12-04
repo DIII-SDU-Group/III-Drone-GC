@@ -4,6 +4,7 @@ import type {
   ControlDomainState,
   DomainName,
   EventsDomainState,
+  FlightDataDomainState,
   MissionDomainState,
   MapState,
   OperatorEvent,
@@ -12,7 +13,6 @@ import type {
   PayloadDomainState,
   PerceptionDomainState,
   PowerlineDomainState,
-  RosbagDomainState,
   SimulationDomainState,
   SystemDomainState,
   VehicleDomainState,
@@ -31,7 +31,7 @@ export const RUNTIME_DOMAIN_NAMES = [
   "payload",
   "configuration",
   "simulation",
-  "rosbag",
+  "flight_data",
   "events",
 ] as const satisfies readonly DomainName[];
 
@@ -49,7 +49,7 @@ export type RuntimeDomains = {
   payload?: PayloadDomainState;
   configuration?: ConfigurationDomainState;
   simulation?: SimulationDomainState;
-  rosbag?: RosbagDomainState;
+  flight_data?: FlightDataDomainState;
   events?: EventsDomainState;
 };
 
@@ -60,6 +60,8 @@ export type LabelledEvent = OperatorEvent & {
 export type RuntimeConnectionState = {
   connected: boolean;
   stale: boolean;
+  // Open but silent: no runtime message for this long (null/absent while live).
+  stalled_for_ms?: number | null;
   reconnect_attempt: number;
   next_reconnect_delay_ms: number | null;
   commands_disabled_reason: string | null;
@@ -82,6 +84,7 @@ export type RuntimeStoreAction =
   | { type: "command_result"; result: CommandResultMessage }
   | { type: "connected" }
   | { type: "disconnected"; reason: string }
+  | { type: "stream_stalled"; silence_ms: number }
   | { type: "reconnect_scheduled" };
 
 export const initialRuntimeStoreState: RuntimeStoreState = {
@@ -92,6 +95,7 @@ export const initialRuntimeStoreState: RuntimeStoreState = {
   connection: {
     connected: false,
     stale: true,
+    stalled_for_ms: null,
     reconnect_attempt: 0,
     next_reconnect_delay_ms: null,
     commands_disabled_reason: "Disconnected from runtime API.",
@@ -104,7 +108,7 @@ export function runtimeStoreReducer(
 ): RuntimeStoreState {
   switch (action.type) {
     case "websocket_message":
-      return reduceWebSocketMessage(state, action.message);
+      return reduceWebSocketMessage(resumeStalledStream(state), action.message);
     case "snapshot":
       return applySnapshot(state, action.snapshot);
     case "patch":
@@ -121,6 +125,7 @@ export function runtimeStoreReducer(
         connection: {
           connected: true,
           stale: false,
+          stalled_for_ms: null,
           reconnect_attempt: 0,
           next_reconnect_delay_ms: null,
           commands_disabled_reason: null,
@@ -134,7 +139,24 @@ export function runtimeStoreReducer(
           ...state.connection,
           connected: false,
           stale: true,
+          stalled_for_ms: null,
           commands_disabled_reason: action.reason,
+        },
+      };
+    case "stream_stalled":
+      // The socket is open but nothing arrives: the values shown are the
+      // last ones received. Shown as stale with commands paused; the next
+      // message resumes, a longer silence reconnects (SessionGate).
+      if (!state.connection.connected) {
+        return state;
+      }
+      return {
+        ...state,
+        connection: {
+          ...state.connection,
+          stale: true,
+          stalled_for_ms: action.silence_ms,
+          commands_disabled_reason: streamStalledReason(action.silence_ms),
         },
       };
     case "reconnect_scheduled": {
@@ -155,6 +177,25 @@ export function runtimeStoreReducer(
 
 export function canQueueCommand(state: RuntimeStoreState): boolean {
   return state.connection.connected && !state.connection.commands_disabled_reason;
+}
+
+export function streamStalledReason(silenceMs: number): string {
+  return `No runtime update for ${Math.round(silenceMs / 1000)} s; live state may be out of date.`;
+}
+
+function resumeStalledStream(state: RuntimeStoreState): RuntimeStoreState {
+  if (state.connection.stalled_for_ms == null || !state.connection.connected) {
+    return state;
+  }
+  return {
+    ...state,
+    connection: {
+      ...state.connection,
+      stale: false,
+      stalled_for_ms: null,
+      commands_disabled_reason: null,
+    },
+  };
 }
 
 function reduceWebSocketMessage(state: RuntimeStoreState, message: WebSocketMessage): RuntimeStoreState {
@@ -183,6 +224,7 @@ function applySnapshot(state: RuntimeStoreState, snapshot: OperatorStateSnapshot
     connection: {
       connected: true,
       stale: false,
+      stalled_for_ms: null,
       reconnect_attempt: 0,
       next_reconnect_delay_ms: null,
       commands_disabled_reason: null,
@@ -205,7 +247,17 @@ function mergeCommandResults(
 
 function applyPatch(state: RuntimeStoreState, patch: OperatorStatePatch): RuntimeStoreState {
   const patchState = patch.domain === "map" ? mapFromDomainState(patch.state) : patch.state;
-  return {
+  const currentRevision = patch.domain === "configuration" ? configurationRevision(state.domains.configuration) : null;
+  const nextRevision = patch.domain === "configuration" ? configurationRevision(patchState as ConfigurationDomainState) : null;
+  if (
+    currentRevision &&
+    nextRevision &&
+    currentRevision.sessionId === nextRevision.sessionId &&
+    nextRevision.revision < currentRevision.revision
+  ) {
+    return state;
+  }
+  const nextState = {
     ...state,
     generated_at: patch.generated_at ?? state.generated_at,
     domains: {
@@ -213,6 +265,41 @@ function applyPatch(state: RuntimeStoreState, patch: OperatorStatePatch): Runtim
       [patch.domain]: patchState,
     },
   };
+  if (
+    currentRevision &&
+    nextRevision &&
+    currentRevision.sessionId === nextRevision.sessionId &&
+    nextRevision.revision > currentRevision.revision + 1
+  ) {
+    return appendEvent(
+      nextState,
+      labelEvent(
+        {
+          event_id: `configuration-gap-${patch.patch_id ?? `${nextRevision.sessionId}-${nextRevision.revision}`}`,
+          source: "frontend",
+          category: "configuration_state_rehydrated",
+          severity: "warning",
+          message: `Configuration revisions ${currentRevision.revision + 1}-${nextRevision.revision - 1} were missed; the full authoritative domain patch rehydrated revision ${nextRevision.revision}.`,
+          domain: "configuration",
+          details: {
+            session_id: nextRevision.sessionId,
+            previous_revision: currentRevision.revision,
+            authoritative_revision: nextRevision.revision,
+          },
+          timestamp: patch.generated_at,
+        },
+        "local",
+      ),
+    );
+  }
+  return nextState;
+}
+
+function configurationRevision(value: ConfigurationDomainState | undefined): { sessionId: string; revision: number } | null {
+  const latest = value?.latest as { manifest?: { status?: { tuning_session_id?: unknown; tuning_revision?: unknown } } } | undefined;
+  const sessionId = latest?.manifest?.status?.tuning_session_id;
+  const revision = latest?.manifest?.status?.tuning_revision;
+  return typeof sessionId === "string" && typeof revision === "number" ? { sessionId, revision } : null;
 }
 
 function appendEvent(state: RuntimeStoreState, event: LabelledEvent): RuntimeStoreState {
@@ -256,7 +343,7 @@ function pickDomains(snapshot: OperatorStateSnapshot): RuntimeDomains {
     payload: snapshot.payload,
     configuration: snapshot.configuration,
     simulation: snapshot.simulation,
-    rosbag: snapshot.rosbag,
+    flight_data: snapshot.flight_data,
     events: snapshot.events,
   };
 }

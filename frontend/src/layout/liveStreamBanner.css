@@ -1,0 +1,21 @@
+/* The runtime WebSocket is open but silent: fixed at the top of every page. */
+.live-stream-stalled {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  width: min(calc(100% - 32px), 640px);
+  padding: 10px 14px;
+  border: 1px solid #9b1c31;
+  border-radius: 8px;
+  background: #fde8ec;
+  color: #17202a;
+  box-shadow: 0 6px 18px rgba(23, 32, 42, 0.18);
+  transform: translateX(-50%);
+}
+
+.live-stream-stalled strong {
+  color: #7f1628;
+}

@@ -18,13 +18,11 @@ from rclpy.parameter import ParameterValue
 
 ###############################################################################
 # ROS2 interfaces:
-from sensor_msgs.msg import Image
 from geometry_msgs.msg import PoseStamped
-from nav_msgs.msg import Path
 
 ###############################################################################
 # Custom modules:
-from iii_drone_core.utils.math import *
+from iii_drone_core.utils.math import eulToQuat, quatToMat
 from iii_drone_configuration.parameter_handler import ParameterHandler
 from iii_drone_gc.gc_node import IIIGCNode
 
@@ -49,8 +47,6 @@ from PIL import ImageTk, Image
 import os
 from threading import Thread
 from time import sleep
-import yaml
-import subprocess
 from datetime import datetime
 
 ###############################################################################
@@ -686,22 +682,14 @@ class IIIGui():
         )
         self.gripper_action_view_label.grid(row=0, column=0, columnspan=2, sticky=tkinter.W+tkinter.E)
 
-        # Open gripper:
+        # No Open gripper here (2026-12-04): opening the magnetic gripper of
+        # an aircraft perched on a cable drops it. Open goes through the
+        # onboard gate only (GUI v2 Payload page, the charger/gripper node);
+        # on the bench, `iii payload gripper open --bench`.
         self.gripper_frame = tkinter.Frame(self.action_views["gripper"]["frame"], bg="white")
         self.gripper_frame.grid(row=1, column=0, pady=10)
 
-        self.open_gripper_button = tkinter.Button(
-            self.gripper_frame,
-            text="Open gripper",
-            command=self.execute_open_gripper,
-            bg=normal_button_bg,
-            fg=normal_button_fg,
-            disabledforeground=disabled_button_fg,
-            font=buttons_font,
-        )
-        self.open_gripper_button.grid(row=0, column=0, pady=10)
-
-        # Close gripper:
+        # Close gripper (arms the magnetic gripper):
         self.close_gripper_button = tkinter.Button(
             self.gripper_frame,
             text="Close gripper",
@@ -711,7 +699,7 @@ class IIIGui():
             disabledforeground=disabled_button_fg,
             font=buttons_font,
         )
-        self.close_gripper_button.grid(row=1, column=0, pady=10)
+        self.close_gripper_button.grid(row=0, column=0, pady=10)
 
         # Perception action view
         self.action_views["perception"]["frame"] = tkinter.Frame(self.action_control_frame, bg="#000000")
@@ -1305,15 +1293,6 @@ class IIIGui():
         self.fill_parameter_table()
 
     def update_available_actions(self):
-        gripper_status: GripperStatus = self.node.get_gripper_status()
-
-        # OpenGripper:
-        if self.action_status == "Executing":
-            self.open_gripper_button.config(state="disabled")
-
-        else:
-            self.open_gripper_button.config(state="normal")
-
         # CloseGripper:
         if self.action_status == "Executing":
             self.close_gripper_button.config(state="disabled")
@@ -1389,9 +1368,6 @@ class IIIGui():
             value["frame"].grid_forget()
 
         self.action_views["operations"]["frame"].grid(row=2, column=0, columnspan=2, sticky=tkinter.W+tkinter.E, pady=10)
-
-    def execute_open_gripper(self):
-        self.node.send_open_gripper_command()
 
     def execute_close_gripper(self):
         self.node.send_close_gripper_command()
@@ -2129,9 +2105,6 @@ class IIIGui():
                 second_cable_id_stringvar,
                 *cable_ids
             )
-
-            first_cable_id = None
-            second_cable_id = None
 
             def on_ok_btn_click():
                 fail = False

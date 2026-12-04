@@ -9,7 +9,9 @@ import {
 } from "../components";
 import type { CommandResponse } from "../generated/contracts";
 import type { RuntimeCommandDispatcher } from "../api/commands";
-import type { RuntimeStoreState } from "../state";
+import { runtimeProfile, type RuntimeStoreState } from "../state";
+import { Px4LogDownloadBanner } from "./FlightDataPage";
+import { px4RebootActive } from "../format/px4Reboot";
 
 const RUNTIME_COMMANDS = {
   boot: "runtime.boot",
@@ -172,7 +174,12 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
             <dt>Profile</dt>
             <dd>{profile(state)}</dd>
           </div>
+          <div>
+            <dt>III</dt>
+            <dd>{iiiStateLabel(state.domains.system?.iii_state)}</dd>
+          </div>
         </dl>
+        <Px4LogDownloadBanner flightData={state.domains.flight_data} />
       </section>
 
       <section className="workflow-section">
@@ -260,6 +267,19 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
     </div>
   );
+}
+
+function iiiStateLabel(value: string | null | undefined): string {
+  switch (value) {
+    case "running":
+      return "running";
+    case "stopped":
+      return "stopped";
+    case "transition":
+      return "starting or stopping";
+    default:
+      return "unknown";
+  }
 }
 
 const INVENTORY_PAGE_SIZE = 10;
@@ -390,14 +410,18 @@ function runtimeMutationDisabledReasons(state: RuntimeStoreState): RuntimeMutati
 
   const booted = state.domains.system?.booted;
   const running = state.domains.system?.active;
+  // The system daemon refuses them while the flight controller reboots.
+  const rebooting = px4RebootActive(state.domains.flight_data)
+    ? "The flight controller is rebooting; boot, start and restart wait until PX4 is back."
+    : undefined;
   return {
-    boot: booted === false ? undefined : booted === true ? "System is already booted." : "Boot state is unknown.",
+    boot: booted === false ? rebooting : booted === true ? "System is already booted." : "Boot state is unknown.",
     shutdown: booted === true ? undefined : booted === false ? "System is not booted." : "Boot state is unknown.",
     start:
       booted !== true
         ? "Boot system before starting."
         : running === false
-          ? undefined
+          ? rebooting
           : running === true
             ? "System is already running."
             : "Running state is unknown.",
@@ -413,7 +437,7 @@ function runtimeMutationDisabledReasons(state: RuntimeStoreState): RuntimeMutati
       booted !== true
         ? "System is not booted."
         : running === true
-          ? undefined
+          ? rebooting
           : running === false
             ? "System is not running."
             : "Running state is unknown.",
@@ -454,11 +478,14 @@ function parameterColdRestartDisabledReason(state: RuntimeStoreState): string | 
 }
 
 function commandResponseToResult(response: CommandResponse): CommandResult {
+  // A daemon refusal while the newest PX4 log downloads carries the file,
+  // the progress and the time left in its message.
+  const message = response.rejection?.message ?? response.message ?? daemonResultSummary(response.result) ?? response.command_id;
   return {
     id: response.request_id,
     severity: response.accepted ? "success" : "danger",
     title: response.accepted ? "Command accepted" : "Command rejected",
-    message: response.rejection?.message ?? response.message ?? daemonResultSummary(response.result) ?? response.command_id,
+    message,
     timestamp: response.timestamp,
   };
 }
@@ -607,8 +634,7 @@ function rowState(record: Record<string, unknown>): Omit<RuntimeInventoryRow, "i
 }
 
 function profile(state: RuntimeStoreState): string {
-  const rawProfile = state.domains.system?.latest?.profile ?? state.domains.simulation?.profile;
-  return typeof rawProfile === "string" ? rawProfile : "sim";
+  return runtimeProfile(state) ?? "sim";
 }
 
 function boolText(value: boolean | null | undefined): string {

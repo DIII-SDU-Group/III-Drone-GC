@@ -38,6 +38,51 @@ async function hold(button: HTMLElement) {
 afterEach(() => vi.useRealTimers());
 
 describe("RuntimePage", () => {
+  it("shows III's state and no auto stop", () => {
+    const base = state();
+    const stopped = state({ domains: { ...base.domains, system: { ...base.domains.system, iii_state: "stopped" } } });
+    const dispatch = vi.fn((commandId: string) => response(commandId));
+    const { rerender } = render(<RuntimePage state={stopped} dispatchCommand={dispatch} />);
+    const value = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+    expect(value("III")).toBe("stopped");
+    expect(screen.queryByText(/auto stop/i)).not.toBeInTheDocument();
+
+    rerender(<RuntimePage state={base} dispatchCommand={dispatch} />);
+    expect(value("III")).toBe("unknown");
+  });
+
+  it("warns while a PX4 log downloads and shows the daemon's refusal", async () => {
+    vi.useFakeTimers();
+    const base = state();
+    const downloading = state({
+      domains: {
+        ...base.domains,
+        flight_data: { px4_log: { state: "downloading", blocking: true, file: "2026-12-02_14-03-01Z.ulg", progress: 0.4, eta_seconds: 42 } },
+      },
+    });
+    const refusal = "PX4 log 2026-12-02_14-03-01Z.ulg still downloading: 40 %, about 42 s left";
+    const dispatch = vi.fn((commandId: string) =>
+      commandId === "runtime.restart"
+        ? Promise.resolve({
+            request_id: "restart-1",
+            command_id: "runtime.restart",
+            accepted: false,
+            message: refusal,
+            rejection: { code: "conflict" as const, message: refusal, details: { daemon_code: "PX4_LOG_DOWNLOAD_IN_PROGRESS" } },
+          })
+        : response(commandId),
+    );
+    render(<RuntimePage state={downloading} dispatchCommand={dispatch} />);
+    const banner = screen.getByRole("alert", { name: "PX4 log download in progress" });
+    expect(banner).toHaveTextContent("PX4 log download in progress: arming is refused");
+    expect(banner).toHaveTextContent("2026-12-02_14-03-01Z.ulg, 40 %, about 42 s left");
+    await hold(within(document.querySelector(".runtime-mutation-grid") as HTMLElement).getByRole("button", { name: "Restart" }));
+    expect(dispatch).toHaveBeenCalledWith("runtime.restart", { cold: false });
+    await act(async () => { for (let index = 0; index < 5; index += 1) await Promise.resolve(); });
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(screen.getByText("Command rejected")).toBeInTheDocument();
+  });
+
   it("loads status, entities, and services automatically and paginates them", async () => {
     const dispatch = vi.fn((commandId: string) => response(commandId));
     render(<RuntimePage state={state()} dispatchCommand={dispatch} />);
@@ -73,6 +118,30 @@ describe("RuntimePage", () => {
     render(<RuntimePage state={disconnected} dispatchCommand={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Restart" })).toHaveAccessibleDescription("Disconnected from runtime API.");
     expect(screen.getByRole("checkbox", { name: "Cold restart" })).toBeDisabled();
+  });
+
+  it("disables restart and start while the flight controller reboots", () => {
+    const base = state();
+    const rebooting = state({
+      domains: {
+        ...base.domains,
+        flight_data: { px4_reboot: { active: true, state: "returning", id: 1, elapsed_seconds: 14, overdue: false } },
+      },
+    });
+    const reason = "The flight controller is rebooting; boot, start and restart wait until PX4 is back.";
+    const grid = () => within(document.querySelector(".runtime-mutation-grid") as HTMLElement);
+    const { rerender } = render(<RuntimePage state={rebooting} dispatchCommand={vi.fn()} />);
+    expect(grid().getByRole("button", { name: "Restart" })).toHaveAccessibleDescription(reason);
+    expect(grid().getByRole("button", { name: "Stop" })).not.toHaveAccessibleDescription(reason);
+
+    const stopped = state({
+      domains: {
+        ...rebooting.domains,
+        system: { ...base.domains.system, active: false },
+      },
+    });
+    rerender(<RuntimePage state={stopped} dispatchCommand={vi.fn()} />);
+    expect(grid().getByRole("button", { name: "Start" })).toHaveAccessibleDescription(reason);
   });
 
   it("dispatches exact row and bulk entity scopes with dependency and cold choices", async () => {

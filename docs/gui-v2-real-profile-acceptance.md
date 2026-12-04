@@ -2,7 +2,8 @@
 
 This is the signed acceptance record for operating the inspection mission on a
 real aircraft. The authoritative operator sequence is
-[`docs/field-inspection-operations.md`](../../../docs/field-inspection-operations.md).
+the workspace
+[`field-inspection-operations.md`](https://github.com/DIII-SDU-Group/III-Drone-ros2-ws/blob/main/docs/field-inspection-operations.md).
 Create one copy of this record per aircraft, software revision, configuration,
 site, and staged test. Simulation evidence does not authorize field flight.
 
@@ -26,7 +27,7 @@ site, and staged test. Simulation evidence does not authorize field flight.
 | Operator laptop and browser | |
 | Operator network / subnet / firewall evidence | |
 | Weather, wind, temperature, visibility | |
-| Artifact directory and rosbag IDs | |
+| Artifact directory and flight IDs | |
 | Previous stage record | |
 
 ## Entry Gates
@@ -49,8 +50,9 @@ site, and staged test. Simulation evidence does not authorize field flight.
 - [ ] MAVSDK/MAVLink and ROS/uXRCE state agree and are fresh.
 - [ ] Runtime API status distinguishes API/daemon/socket/booted/active and all
   required mission modes are registered with stable live PX4 IDs.
-- [ ] Inspection recording is active and available storage exceeds the mission
-  and reserve budget.
+- [ ] The flight recorder is recording the flight (segment `manual` while
+  airborne) without error, and available storage exceeds the mission and
+  reserve budget.
 - [ ] Operator and safety pilot reviewed the stop criteria and rollback steps.
 
 ## Stage Progression
@@ -60,7 +62,7 @@ safety justification.
 
 | Stage | Scope and pass condition | Result | Record / signature |
 | --- | --- | --- | --- |
-| Bench | Real-profile identity, auth, discovery/manual fallback, configuration, logs, rosbag export, mapper/payload state, disconnect/reconnect, and all command rejection tests pass with propulsion inhibited. | | |
+| Bench | Real-profile identity, auth, discovery/manual fallback, configuration, logs, flight data export, mapper/payload state, disconnect/reconnect, and all command rejection tests pass with propulsion inhibited. | | |
 | Propeller-off | Arm/mode command path, RC takeover, Hold, mission activation rejection, gripper/latch signals, and runtime restart reconstruction pass without propellers. | | |
 | Restrained or tethered | If applicable, controlled thrust, Hold/Position takeover, link loss, mode-executor release, and landing/disarm behavior pass within the restraint envelope. | | |
 | Open-area | Manual preparation motions and mission activation from eligible/ineligible geometry pass away from conductors; recharge intent is observed but cable contact is not attempted unless the approved fixture permits it. | | |
@@ -71,10 +73,9 @@ safety justification.
 ### Connect And Preflight
 
 - [ ] Operator confirms the prominent aircraft ID, runtime ID, and real profile
-  before login; a mismatched identity is rejected.
-- [ ] A second browser session is rejected while the operator lease is fresh.
+  before connecting; a mismatched identity is rejected.
 - [ ] Dashboard, Mission, Flight, Payload, Perception, Map, Configuration,
-  Rosbags, and Logs show fresh typed state or an explicit unavailable reason.
+  Flight data, and Logs show fresh typed state or an explicit unavailable reason.
 - [ ] Dangerous runtime mutations blocked while armed/in-flight/unknown are
   disabled in the UI and rejected by the runtime API.
 - [ ] Stop criteria remain visible from Mission and as persistent alerts.
@@ -86,15 +87,24 @@ safety justification.
   are not used.
 - [ ] Operator starts PL mapper and visually approves fresh live vector geometry
   in both the spatial and orthogonal projection-plane views.
-- [ ] Operator stores the powerline overview. The GUI shows its global/GNSS
-  persistence metadata, capture time, validity, and source.
+- [ ] The RTK base survey-in is complete and PX4 reports RTK fixed; before
+  that, *Store approved overview* is refused with `RTK not fixed: ...`.
+- [ ] Operator stores the powerline overview. The GUI shows its capture record
+  (UTC capture time and age, profile, RTK fix with eph/epv, flight id), the PX4
+  origin it is projected into, validity, and source.
 - [ ] Safety pilot manually flies to pylon endpoint 1; operator captures slot 1
-  and verifies the current aircraft position and timestamp.
+  and verifies the current aircraft position and its capture record (time, RTK
+  fixed).
 - [ ] Safety pilot manually flies to pylon endpoint 2; operator captures slot 2
   and verifies both stored endpoint IDs and the derived span.
 - [ ] A repeated component capture replaces that component only; clear removes
   both pylon endpoints after confirmation. Restore a valid two-pylon overview
   before continuing.
+- [ ] *Clear powerline overview* removes the stored powerline overview after
+  confirmation; store it again before continuing.
+- [ ] With an overview older than 12 h, the Mission page shows the
+  earlier-base-session warning and Start stays disabled until the operator
+  confirms it for exactly those captures.
 - [ ] Mapper/overview/pylon mutations are rejected while Mission owns control.
 
 ### Activation Geometry
@@ -104,7 +114,8 @@ safety justification.
   the constant `inspection_demo` mode after press-and-hold.
 - [ ] Starts inside the corridor, longitudinally outside the pylon span, on a
   cable, with stale pose, invalid GPS, stale perception, incomplete overview,
-  inactive recording, or changed/missing mode ID are rejected before motion.
+  critically low recording storage, or changed/missing mode ID are rejected
+  before motion.
 - [ ] Starting position may otherwise vary; no pre-known mission-start position
   is required.
 
@@ -141,8 +152,17 @@ safety justification.
   alert with prescribed action and recent command/mode context.
 - [ ] Safety pilot lands and disarms through the approved manual path. Mission
   landing/disarm is not interpreted as an unexpected takeover.
-- [ ] Recording stops automatically after executor control ends according to the
-  current recorder ownership contract. Logs and rosbag export are complete.
+- [ ] The flight's segments on the Flight data page show ground, the airborne
+  stretch and the mission run; the flight was cut at the disarm (or held open
+  while the mission was active) and the next flight opened. Logs and
+  `iii flight-data pull` are complete.
+- [ ] After the cut the Flight data page lists the flight's PX4 log as on
+  PX4. During `iii flight-data pull --latest` it shows "PX4 log download in
+  progress: arming is refused" with file, progress and time left, arming,
+  boot/start and a mission start are refused meanwhile, and the flight's PX4
+  log ends pulled under
+  `/home/iii/ws/flight-data/real/<UTC date>/<flight id>/px4/` with PX4's
+  size.
 
 ## Required Artifacts
 
@@ -153,7 +173,7 @@ safety justification.
   `/perception/status`, `/powerline/status`, `/map/state`, and event history.
 - [ ] Runtime API, proxy, supervision, mission, maneuver, perception, payload,
   and PX4/QGroundControl logs for the full test window.
-- [ ] Inspection rosbag list, exported bag checksum, configuration/PX4 exports,
+- [ ] Inspection flight list, exported bag checksum, configuration/PX4 exports,
   and operator-network/firewall evidence.
 - [ ] Deviation log with owner, disposition, and link to corrective evidence.
 
@@ -176,7 +196,7 @@ gate.
    manual path. If latched, first follow the cable/latch recovery procedure.
 4. Stop the managed aircraft system only after fresh disarmed-and-landed state;
    leave `iii-runtime-api` online to retain evidence.
-5. Export logs, rosbag, configuration, PX4 parameters, and screenshots before
+5. Export flight data (logs, bag, PX4 log), configuration, PX4 parameters, and screenshots before
    restart. Record the failed gate and do not advance stages until disposition.
 
 ## Sign-Off

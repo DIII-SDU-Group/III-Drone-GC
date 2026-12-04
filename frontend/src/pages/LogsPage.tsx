@@ -98,7 +98,7 @@ export function LogsPage({
       <div className="workflow-page logs-page">
         <section className="workflow-section">
           <h3>Logs</h3>
-          <p className="control-reason">Login required to access runtime logs.</p>
+          <p className="control-reason">Connect to a runtime to access its logs.</p>
         </section>
       </div>
     );
@@ -178,6 +178,15 @@ export function LogsPage({
             </button></DisabledControl>
           </div>
         </div>
+        <p className="control-hint">
+          Flight:{" "}
+          {state.domains.system?.log_session_id ? (
+            <code title={state.domains.system.log_session_dir ?? undefined}>{state.domains.system.log_session_id}</code>
+          ) : (
+            "none found"
+          )}
+          {" "}(III&apos;s logs are kept per flight in the aircraft&apos;s <code>flight-data/&lt;profile&gt;/&lt;date&gt;/&lt;flight&gt;/logs/</code>)
+        </p>
         <div className="log-source-list">
           {sources.map((source) => (
             <button

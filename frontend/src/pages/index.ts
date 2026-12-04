@@ -8,6 +8,5 @@ export { OperationsPage } from "./OperationsPage";
 export { PayloadPage } from "./PayloadPage";
 export { PerceptionPage } from "./PerceptionPage";
 export { RuntimePage } from "./RuntimePage";
-export { RosbagsPage } from "./RosbagsPage";
+export { FlightDataPage } from "./FlightDataPage";
 export type { DashboardProps } from "./Dashboard";
-export type { RosbagDownloadHandler } from "./RosbagsPage";

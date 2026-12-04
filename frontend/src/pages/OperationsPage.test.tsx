@@ -39,6 +39,41 @@ describe("OperationsPage", () => {
     vi.useRealTimers();
   });
 
+  it("tells the operator why an operation failed", () => {
+    const failed = (operationId: string) =>
+      state({
+        domains: {
+          ...state().domains,
+          operation: {
+            status: "custom_operation_active",
+            latest: {
+              operation_events: [
+                {
+                  event_type: "result",
+                  operation_id: operationId,
+                  operation: "fly_to_position",
+                  payload: {
+                    result: {
+                      success: false,
+                      error: "fly_to_position rejected: the target is 0.14 m above the ground, below the minimum of 0.25 m",
+                    },
+                  },
+                },
+              ],
+            },
+            freshness: "fresh",
+          },
+        },
+      });
+    const view = render(<OperationsPage state={failed("op-1")} dispatchCommand={vi.fn()} />);
+    expect(screen.getByText(/Fly to position failed: fly_to_position rejected: the target is 0.14 m above the ground/)).toBeInTheDocument();
+    // Already on screen when the page opened: not announced.
+    expect(screen.queryByRole("heading", { name: "Fly to position failed" })).not.toBeInTheDocument();
+
+    view.rerender(<OperationsPage state={failed("op-2")} dispatchCommand={vi.fn()} />);
+    expect(screen.getAllByText("Fly to position failed").length).toBeGreaterThan(0);
+  });
+
   it("renders typed forms for all current operation helpers without raw JSON", () => {
     render(<OperationsPage state={state()} dispatchCommand={vi.fn()} />);
 
@@ -56,14 +91,49 @@ describe("OperationsPage", () => {
     }
     expect(screen.queryByLabelText(/json/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /raw/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Unavailable custom operations")).not.toBeInTheDocument();
   });
 
-  it("uses explicit operation-specific coordinate frames", () => {
+  it("offers only the custom operations the runtime profile allows and says why", () => {
+    const restricted = state();
+    restricted.domains.system = { capabilities: { profile: "opti_track", custom_operations: ["fly_to_position", "hover"] } };
+    render(<OperationsPage state={restricted} dispatchCommand={vi.fn()} />);
+
+    expect(screen.getByRole("heading", { name: "Fly to position" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hover" })).toBeInTheDocument();
+    for (const label of ["Cable-aware fly to position", "Fly to object", "Cable landing", "Cable takeoff", "Hover by object", "Hover on cable"]) {
+      expect(screen.queryByRole("heading", { name: label })).not.toBeInTheDocument();
+    }
+    const reasons = screen.getByLabelText("Unavailable custom operations");
+    for (const operation of ["cable_aware_fly_to_position", "fly_to_object", "cable_landing", "cable_takeoff", "hover_by_object", "hover_on_cable"]) {
+      expect(reasons).toHaveTextContent(`Custom operation ${operation} is not available in the opti_track profile.`);
+    }
+  });
+
+  it("offers only the drone and world frames, defaulting to a relative target", () => {
     render(<OperationsPage state={state()} dispatchCommand={vi.fn()} />);
 
-    expect(screen.getByText("Frame default: map")).toBeInTheDocument();
-    expect(screen.getByText("Frame default: powerline")).toBeInTheDocument();
-    expect(screen.getAllByLabelText("Coordinate frame")[0]).toHaveValue("map");
+    const frame = screen.getAllByLabelText("Coordinate frame")[0];
+    expect(frame).toHaveValue("drone");
+    expect(Array.from((frame as HTMLSelectElement).options).map((option) => option.value)).toEqual(["drone", "world"]);
+    expect(screen.getAllByText(/Relative to the aircraft when the operation starts/)[0]).toBeInTheDocument();
+
+    fireEvent.change(frame, { target: { value: "world" } });
+    expect(screen.getAllByText(/World coordinates/)[0]).toBeInTheDocument();
+  });
+
+  it("sends a relative step with the yaw in radians", () => {
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "v", command_id: "custom_operation.validate", accepted: true });
+    render(<OperationsPage state={state()} dispatchCommand={dispatchCommand} />);
+
+    fireEvent.change(screen.getAllByLabelText(/^X/)[0], { target: { value: "1" } });
+    fireEvent.change(screen.getAllByLabelText(/^Yaw/)[0], { target: { value: "90" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Validate" })[0]);
+
+    const [, parameters] = dispatchCommand.mock.calls[0];
+    expect(parameters.arguments).toMatchObject({ frame_id: "drone", z: 0 });
+    expect(Number(parameters.arguments.x)).toBe(1);
+    expect(parameters.arguments.yaw).toBeCloseTo(Math.PI / 2);
   });
 
   it("validates readiness without starting the operation", () => {
@@ -79,7 +149,7 @@ describe("OperationsPage", () => {
 
     expect(dispatchCommand).toHaveBeenCalledWith("custom_operation.validate", {
       operation: "fly_to_position",
-      arguments: expect.objectContaining({ frame_id: "map" }),
+      arguments: expect.objectContaining({ frame_id: "drone" }),
     });
   });
 
@@ -99,7 +169,7 @@ describe("OperationsPage", () => {
 
     expect(dispatchCommand).toHaveBeenCalledWith("custom_operation.fly_to_position.start", {
       operation: "fly_to_position",
-      arguments: expect.objectContaining({ frame_id: "map" }),
+      arguments: expect.objectContaining({ frame_id: "drone" }),
       hold_confirmed: true,
     });
   });
@@ -167,7 +237,8 @@ describe("OperationsPage", () => {
     render(<OperationsPage state={state()} dispatchCommand={dispatchCommand} />);
 
     expect(screen.getByText("op-1")).toBeInTheDocument();
-    expect(screen.getByText(/feedback/)).toBeInTheDocument();
+    // No operation has finished yet.
+    expect(screen.getByText("Last result").nextElementSibling).toHaveTextContent("none");
     const cancelButton = screen.getByRole("button", { name: "Cancel operation" });
     fireEvent.pointerDown(cancelButton);
     fireEvent.pointerUp(cancelButton);

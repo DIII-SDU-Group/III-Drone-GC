@@ -30,7 +30,7 @@ function snapshot(): OperatorStateSnapshot {
     payload: { gripper_status: "open", charger_status: "idle", freshness: "fresh" },
     configuration: { active_snapshot_id: "default", pending_edits: false, freshness: "fresh" },
     simulation: { profile: "sim", px4_gazebo_status: "running", freshness: "fresh" },
-    rosbag: { recording: false, owner: "runtime", freshness: "fresh" },
+    flight_data: { recording: { active: false }, freshness: "fresh" },
     events: {
       freshness: "fresh",
       recent_events: [
@@ -56,7 +56,7 @@ describe("runtimeStoreReducer", () => {
     expect(state.domains.vehicle?.nav_state).toBe("hold");
     expect(state.domains.configuration?.active_snapshot_id).toBe("default");
     expect(state.domains.map?.frame?.reference_source).toBe("stored_overview");
-    expect(state.domains.rosbag?.recording).toBe(false);
+    expect(state.domains.flight_data?.recording?.active).toBe(false);
     expect(state.connection.connected).toBe(true);
     expect(canQueueCommand(state)).toBe(true);
   });
@@ -76,6 +76,42 @@ describe("runtimeStoreReducer", () => {
     expect(state.domains.vehicle?.nav_state).toBe("mission");
     expect(state.domains.system?.api_state).toBe("running");
     expect(state.generated_at).toBe("2026-05-27T18:00:05Z");
+  });
+
+  it("ignores stale configuration patches and rehydrates a detected revision gap from a full patch", () => {
+    const base = snapshot();
+    base.configuration = {
+      active_snapshot_id: "snapshot-3",
+      latest: { manifest: { status: { tuning_session_id: "a".repeat(64), tuning_revision: 3 }, available_snapshots: [] } },
+    };
+    const initialized = runtimeStoreReducer(initialRuntimeStoreState, { type: "snapshot", snapshot: base });
+    const rehydrated = runtimeStoreReducer(initialized, {
+      type: "patch",
+      patch: {
+        domain: "configuration",
+        patch_id: "configuration-revision-5",
+        generated_at: "2026-05-27T18:00:05Z",
+        state: {
+          active_snapshot_id: "snapshot-5",
+          latest: { manifest: { status: { tuning_session_id: "a".repeat(64), tuning_revision: 5 }, available_snapshots: [{ snapshot_id: "snapshot-5", label: "five" }] } },
+        },
+      },
+    });
+    const stale = runtimeStoreReducer(rehydrated, {
+      type: "patch",
+      patch: {
+        domain: "configuration",
+        patch_id: "configuration-stale-4",
+        state: {
+          active_snapshot_id: "snapshot-4",
+          latest: { manifest: { status: { tuning_session_id: "a".repeat(64), tuning_revision: 4 } } },
+        },
+      },
+    });
+
+    expect(rehydrated.domains.configuration?.active_snapshot_id).toBe("snapshot-5");
+    expect(rehydrated.events.at(-1)).toEqual(expect.objectContaining({ category: "configuration_state_rehydrated" }));
+    expect(stale.domains.configuration?.active_snapshot_id).toBe("snapshot-5");
   });
 
   it("labels runtime and local events by transport source", () => {
@@ -139,5 +175,62 @@ describe("runtimeStoreReducer", () => {
     expect(disconnected.domains.vehicle?.error_reason).toBe("WebSocket closed");
     expect(canQueueCommand(disconnected)).toBe(false);
     expect(reconnecting.connection.next_reconnect_delay_ms).toBe(1000);
+  });
+
+  it("replaces the payload domain from a streamed patch (gripper latched, charger on)", () => {
+    // 2026-12-04: the page kept gripper open / 0 W until a reload.
+    const initialized = runtimeStoreReducer(initialRuntimeStoreState, { type: "snapshot", snapshot: snapshot() });
+    const message: WebSocketMessage = {
+      message_type: "patch",
+      message_id: "payload-patch-1",
+      payload: {
+        domain: "payload",
+        state: { gripper_status: "closed", charger_status: "charging", charging_power: 20.1, freshness: "fresh" },
+        generated_at: "2026-12-04T09:40:00Z",
+      },
+    };
+
+    const state = runtimeStoreReducer(initialized, { type: "websocket_message", message });
+
+    expect(state.domains.payload?.gripper_status).toBe("closed");
+    expect(state.domains.payload?.charger_status).toBe("charging");
+    expect(state.domains.payload?.charging_power).toBe(20.1);
+    expect(state.domains.vehicle).toBe(initialized.domains.vehicle);
+  });
+
+  it("marks a silent stream stalled, keeps the last values, and resumes on the next message", () => {
+    const initialized = runtimeStoreReducer(initialRuntimeStoreState, { type: "snapshot", snapshot: snapshot() });
+
+    const stalled = runtimeStoreReducer(initialized, { type: "stream_stalled", silence_ms: 6200 });
+
+    expect(stalled.connection.connected).toBe(true);
+    expect(stalled.connection.stale).toBe(true);
+    expect(stalled.connection.stalled_for_ms).toBe(6200);
+    expect(stalled.connection.commands_disabled_reason).toBe(
+      "No runtime update for 6 s; live state may be out of date.",
+    );
+    expect(canQueueCommand(stalled)).toBe(false);
+    expect(stalled.domains.payload).toBe(initialized.domains.payload);
+
+    const resumed = runtimeStoreReducer(stalled, {
+      type: "websocket_message",
+      message: {
+        message_type: "patch",
+        message_id: "vehicle-patch-1",
+        payload: { domain: "vehicle", state: { armed: false, freshness: "fresh" } },
+      },
+    });
+
+    expect(resumed.connection.stale).toBe(false);
+    expect(resumed.connection.stalled_for_ms).toBeNull();
+    expect(resumed.connection.commands_disabled_reason).toBeNull();
+    expect(canQueueCommand(resumed)).toBe(true);
+    expect(resumed.domains.vehicle?.armed).toBe(false);
+  });
+
+  it("ignores a stall report while disconnected", () => {
+    const disconnected = runtimeStoreReducer(initialRuntimeStoreState, { type: "disconnected", reason: "WebSocket closed" });
+
+    expect(runtimeStoreReducer(disconnected, { type: "stream_stalled", silence_ms: 6000 })).toBe(disconnected);
   });
 });

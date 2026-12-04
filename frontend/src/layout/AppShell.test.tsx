@@ -139,6 +139,32 @@ describe("AppShell", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Live status");
   });
 
+  it("shows the gripper's state in the status bar and opens the Payload page", () => {
+    const armed = state();
+    armed.domains.payload = {
+      gripper_status: "open",
+      freshness: "fresh",
+      latest: { gripper_state: "armed", gripper_state_label: "Armed (waiting for cable)" },
+    };
+    renderAppShell({ state: armed, dispatchCommand: vi.fn() });
+    const bar = within(screen.getByLabelText("Global runtime status"));
+    const gripper = bar.getByRole("button", { name: /Gripper/ });
+    expect(gripper).toHaveTextContent("Armed (waiting for cable)");
+
+    fireEvent.click(gripper);
+    expect(screen.getByRole("heading", { name: "Payload" })).toBeInTheDocument();
+    expect(document.querySelector(".page-context")).toHaveTextContent("Gripper: Armed (waiting for cable)");
+  });
+
+  it("has no gripper in the status bar of a profile without payload", () => {
+    const optiTrack = state();
+    optiTrack.domains.system = { ...optiTrack.domains.system, capabilities: { profile: "opti_track", payload_available: false } };
+    renderAppShell({ state: optiTrack });
+
+    const bar = within(screen.getByLabelText("Global runtime status"));
+    expect(bar.queryByRole("button", { name: /Gripper/ })).not.toBeInTheDocument();
+  });
+
   it("shows III's state in the status bar", () => {
     const stopped = state();
     stopped.domains.system = { ...stopped.domains.system, iii_state: "stopped" };

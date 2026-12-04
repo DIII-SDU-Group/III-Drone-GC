@@ -1,5 +1,6 @@
 import { MapView } from "../components";
 import { externalVisionRows, externalVisionStatus } from "../format/externalVision";
+import { gripperView } from "../format/gripper";
 import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
 import type { MapState } from "../generated/contracts";
 import { profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
@@ -94,6 +95,7 @@ function dashboardCategories(
   const vision = vehicle?.external_vision;
   // A planned flight controller reboot: the vehicle's lost link is expected.
   const reboot = px4Reboot(flightData);
+  const gripper = gripperView(payload);
 
   const categories: Array<Category | null> = [
     {
@@ -155,9 +157,10 @@ function dashboardCategories(
       title: "Payload",
       status: domainStatus(payload),
       rows: [
-        { label: "Gripper", value: payload?.gripper_status ?? "unknown" },
+        { label: "Gripper", value: gripper.label },
         { label: "Charger", value: payload?.charger_status ?? "unknown" },
         { label: "Battery", value: payload?.battery_voltage != null ? `${payload.battery_voltage} V` : "unknown" },
+        ...(gripper.cableHoldReason ? [{ label: "Cable hold", value: `restarts refused: ${gripper.cableHoldReason}` }] : []),
       ],
     },
     {

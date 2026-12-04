@@ -37,7 +37,7 @@ describe("PayloadPage", () => {
   it("shows gripper, charger, battery, and charging diagnostics", () => {
     render(<PayloadPage state={state()} dispatchCommand={vi.fn()} />);
 
-    expect(screen.getByText("closed")).toBeInTheDocument();
+    expect(screen.getByText("Closed (latched)")).toBeInTheDocument();
     expect(screen.getByText("charging")).toBeInTheDocument();
     expect(screen.getByText("auto")).toBeInTheDocument();
     expect(screen.getByText("24.2 V")).toBeInTheDocument();
@@ -128,6 +128,129 @@ describe("PayloadPage", () => {
     expect(screen.getByRole("note")).toHaveTextContent(reason);
     expect(screen.getByRole("button", { name: "Open gripper" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Close gripper" })).toHaveAccessibleDescription(reason);
+  });
+
+  it.each([
+    ["open", "Open"],
+    ["armed", "Armed (waiting for cable)"],
+    ["closed", "Closed (latched)"],
+    ["opening", "Opening (board still reports CLOSED)"],
+    ["unknown", "Unknown"],
+  ])("shows the gripper state %s as %s", (gripperState, label) => {
+    const current = state();
+    current.domains.payload = {
+      ...current.domains.payload,
+      gripper_status: gripperState === "closed" || gripperState === "opening" ? "closed" : "open",
+      latest: { ...current.domains.payload?.latest, gripper_state: gripperState, gripper_state_label: label },
+    };
+    const { container } = render(<PayloadPage state={current} dispatchCommand={vi.fn()} />);
+
+    const value = container.querySelector("[data-gripper-state]");
+    expect(value).toHaveTextContent(new RegExp(`^${label.replace(/[()]/g, "\\$&")}$`));
+    expect(value).toHaveAttribute("data-gripper-state", gripperState);
+    expect(screen.getByText("Gripper").closest("div")).toHaveTextContent(label);
+    expect(screen.getByRole("button", { name: "Open gripper" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Close gripper" })).toBeEnabled();
+  });
+
+  it("labels the state itself when the Runtime sends no label", () => {
+    const current = state();
+    current.domains.payload = { ...current.domains.payload, gripper_status: "open", latest: { gripper_state: "armed" } };
+    render(<PayloadPage state={current} dispatchCommand={vi.fn()} />);
+
+    expect(screen.getByText("Armed (waiting for cable)")).toBeInTheDocument();
+  });
+
+  it("falls back to the board status on an older Runtime", () => {
+    const current = state();
+    current.domains.payload = { ...current.domains.payload, gripper_status: "closed", latest: { charger_operating_mode: "auto" } };
+    render(<PayloadPage state={current} dispatchCommand={vi.fn()} />);
+
+    expect(screen.getByText("Closed (latched)")).toHaveAttribute("data-gripper-state", "closed");
+    const row = (label: string) => screen.getByText(label).closest("div") as HTMLElement;
+    expect(row("Board status age")).toHaveTextContent("unknown");
+    expect(row("Commanded")).toHaveTextContent("unknown");
+    expect(row("Last refusal")).toHaveTextContent("none");
+    expect(row("Cable hold")).toHaveTextContent("unknown");
+    expect(screen.queryByLabelText("Open precheck")).not.toBeInTheDocument();
+  });
+
+  it("shows the board age, the commanded state, the last refusal and the cable hold", () => {
+    const current = state();
+    current.domains.payload = {
+      ...current.domains.payload,
+      gripper_status: "closed",
+      latest: {
+        gripper_state: "closed",
+        gripper_state_label: "Closed (latched)",
+        gripper_status_age_s: 0.42,
+        gripper_commanded: "close",
+        gripper_commanded_age_s: 0.3,
+        gripper_last_refusal_reason: "OPEN refused: PX4 reports the aircraft disarmed",
+        gripper_open_precheck: "the aircraft is not in flight with upward thrust",
+        cable_hold_reason: "the gripper is latched on a cable",
+      },
+    };
+    render(<PayloadPage state={current} dispatchCommand={vi.fn()} />);
+
+    const row = (label: string) => screen.getByText(label).closest("div") as HTMLElement;
+    expect(row("Board status age")).toHaveTextContent("0.4 s");
+    expect(row("Commanded")).toHaveTextContent("Close (arm) (reported 0.3 s ago)");
+    expect(row("Last refusal")).toHaveTextContent("OPEN refused: PX4 reports the aircraft disarmed");
+    expect(row("Cable hold")).toHaveTextContent("restarts refused: the gripper is latched on a cable");
+  });
+
+  it("says no board frame yet and no cable hold", () => {
+    const current = state();
+    current.domains.payload = {
+      ...current.domains.payload,
+      gripper_status: "unknown",
+      latest: { gripper_state: "unknown", gripper_status_age_s: -1, gripper_commanded: "unknown", cable_hold_reason: null },
+    };
+    render(<PayloadPage state={current} dispatchCommand={vi.fn()} />);
+
+    const row = (label: string) => screen.getByText(label).closest("div") as HTMLElement;
+    expect(row("Board status age")).toHaveTextContent("no frame yet");
+    expect(row("Commanded")).toHaveTextContent("unknown");
+    expect(row("Cable hold")).toHaveTextContent("none");
+  });
+
+  it("names why Open will be refused but still sends it and shows the refusal", async () => {
+    const reason = "the aircraft is not in flight with upward thrust";
+    const current = state();
+    current.domains.payload = {
+      ...current.domains.payload,
+      gripper_status: "closed",
+      latest: { gripper_state: "closed", gripper_open_precheck: reason },
+    };
+    const dispatchCommand = vi.fn().mockResolvedValue({
+      request_id: "open-1",
+      command_id: "payload.gripper.open",
+      accepted: false,
+      rejection: { code: "forbidden", message: `OPEN refused: ${reason}` },
+    });
+    render(<PayloadPage state={current} dispatchCommand={dispatchCommand} />);
+
+    expect(screen.getByLabelText("Open precheck")).toHaveTextContent(`Open will be refused: ${reason}`);
+    const open = screen.getByRole("button", { name: "Open gripper" });
+    expect(open).toBeEnabled();
+    expect(open).toHaveAccessibleDescription(`Open will be refused: ${reason}`);
+    expect(screen.getByRole("button", { name: "Close gripper" })).toBeEnabled();
+
+    fireEvent.click(open);
+
+    await waitFor(() => expect(dispatchCommand).toHaveBeenCalledWith("payload.gripper.open"));
+    expect(await screen.findByRole("status")).toHaveTextContent(`OPEN refused: ${reason}`);
+  });
+
+  it("keeps the mission reason as the Open button's description while disabled", () => {
+    const current = state({ domains: { mission: { mission_state: "active", latest: {}, freshness: "fresh" } } });
+    current.domains.payload = { gripper_status: "closed", latest: { gripper_state: "closed", gripper_open_precheck: "not in flight" } };
+    render(<PayloadPage state={current} dispatchCommand={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Open gripper" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open gripper" })).toHaveAccessibleDescription("gripper commands are disabled in Mission mode");
+    expect(screen.getByLabelText("Open precheck")).toHaveTextContent("Open will be refused: not in flight");
   });
 
   it("shows command rejections", async () => {

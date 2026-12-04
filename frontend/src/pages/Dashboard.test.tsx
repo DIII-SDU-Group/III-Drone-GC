@@ -82,6 +82,29 @@ describe("Dashboard", () => {
     expect(screen.queryByRole("button", { name: /takeoff/i })).not.toBeInTheDocument();
   });
 
+  it("shows the gripper's state and a cable hold in the payload card", () => {
+    const armed = state();
+    armed.domains.payload = {
+      ...armed.domains.payload,
+      gripper_status: "open",
+      latest: { gripper_state: "armed", gripper_state_label: "Armed (waiting for cable)", cable_hold_reason: null },
+    };
+    const { rerender } = render(<Dashboard state={armed} />);
+    const panel = () => screen.getByRole("heading", { name: "Payload" }).closest("section") as HTMLElement;
+    expect(within(panel()).getByText("Armed (waiting for cable)")).toBeInTheDocument();
+    expect(within(panel()).queryByText("Cable hold")).not.toBeInTheDocument();
+
+    const latched = state();
+    latched.domains.payload = {
+      ...latched.domains.payload,
+      gripper_status: "closed",
+      latest: { gripper_state: "closed", gripper_state_label: "Closed (latched)", cable_hold_reason: "the gripper is latched on a cable" },
+    };
+    rerender(<Dashboard state={latched} />);
+    expect(within(panel()).getByText("Closed (latched)")).toBeInTheDocument();
+    expect(within(panel()).getByText("restarts refused: the gripper is latched on a cable")).toBeInTheDocument();
+  });
+
   it("makes stale, degraded, and missing state visually clear", () => {
     const degraded = state();
     degraded.domains.vehicle = { ...degraded.domains.vehicle, freshness: "stale", error_reason: "link lost" };

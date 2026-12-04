@@ -4,6 +4,7 @@ import {
   Database,
   Gauge,
   LayoutDashboard,
+  Magnet,
   Map,
   Route,
   Package,
@@ -45,6 +46,7 @@ import { flightDisabledReason } from "../pages/FlightPage";
 import { operationCancelDisabledReason } from "../pages/OperationsPage";
 import { initialRuntimeStoreState, profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
 import { flightDataStatusSummary, px4LogBlocking } from "../format/flightData";
+import { gripperStateLabel } from "../format/gripper";
 import { Px4LogDownloadBanner } from "../pages/FlightDataPage";
 import { Px4RebootBanner } from "../pages/Px4RebootStatus";
 import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
@@ -308,6 +310,9 @@ type StatusBarProps = {
 export function StatusBar({ state, configurationHasPendingEdits = false, onNavigate, onHold, onCancelOperation }: StatusBarProps) {
   const summary = useMemo(() => statusSummary(state, configurationHasPendingEdits), [configurationHasPendingEdits, state]);
   const operationActive = Boolean(state.domains.operation?.active_operation_id);
+  // The magnetic gripper's state (Open, Armed, Closed) during cable work; a
+  // profile without payload (opti_track) has none.
+  const payloadAvailable = !profileSurfaceUnavailableReason(state, "payload");
 
   return (
     <footer className="status-bar" aria-label="Global runtime status">
@@ -348,6 +353,14 @@ export function StatusBar({ state, configurationHasPendingEdits = false, onNavig
         value={summary.configuration}
         onClick={() => onNavigate("configuration")}
       />
+      {payloadAvailable ? (
+        <StatusButton
+          icon={Magnet}
+          label="Gripper"
+          value={gripperStateLabel(state.domains.payload)}
+          onClick={() => onNavigate("payload")}
+        />
+      ) : null}
       <StatusButton
         icon={Database}
         label="Flight data"
@@ -582,7 +595,7 @@ function pageModeLabel(page: AppPage, state: RuntimeStoreState): string {
     case "operations":
       return state.domains.operation?.active_operation_id ?? state.domains.operation?.status ?? "idle";
     case "payload":
-      return `Gripper: ${state.domains.payload?.gripper_status ?? "unknown"}`;
+      return `Gripper: ${gripperStateLabel(state.domains.payload)}`;
     case "perception":
       return state.domains.perception?.pl_mapper_state ?? state.domains.powerline?.live_perception_status ?? "perception unknown";
     case "configuration":

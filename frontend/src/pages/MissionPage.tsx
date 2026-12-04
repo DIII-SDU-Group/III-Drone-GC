@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import { MapView } from "../components/MapView";
 import { PressAndHoldButton, ToastRegion, type CommandResult, type ToastMessage } from "../components";
+import { gripperStateLabel } from "../format/gripper";
 import type { CommandResponse, InspectionPreflightItem, MapState } from "../generated/contracts";
 import { profileCapabilities, profileSurfaceUnavailableReason, runtimeProfile, type RuntimeStoreState } from "../state";
 
@@ -237,7 +238,7 @@ export function MissionPage({
               <div><dt>Recharge trigger</dt><dd>{mission?.battery_policy?.recharge_imminent == null ? "unknown" : mission.battery_policy.recharge_imminent ? "imminent" : "not reached"}</dd></div>
               <div><dt>Onboard threshold</dt><dd>{unit(mission?.battery_policy?.recharge_threshold_value, mission?.battery_policy?.recharge_threshold_unit ?? "V")}</dd></div>
               <div><dt>Charger</dt><dd>{state.domains.payload?.charger_status ?? "unknown"}</dd></div>
-              <div><dt>Gripper</dt><dd>{state.domains.payload?.gripper_status ?? "unknown"}</dd></div>
+              <div><dt>Gripper</dt><dd>{gripperStateLabel(state.domains.payload)}</dd></div>
             </>
           )}
         </dl>

@@ -1361,7 +1361,17 @@ Dedicated pages:
   conducting cable enters), so the status can stay `open` after a successful
   Close, and Open must stay available to disarm it. The displayed status is
   always the board's reported status; `iii-runtime-api` never infers it from a
-  command result.
+  command result. The page shows the gripper's state (`Open`, `Armed (waiting
+  for cable)`, `Closed (latched)`, `Opening (board still reports CLOSED)`,
+  `Unknown`; from `payload.latest.gripper_state`, else the board status), the
+  board status age, the commanded state, the last refused Open and the cable
+  hold (why runtime restarts are refused). Open stays sendable even when the
+  Runtime reports why it would refuse it (`gripper_open_precheck`, shown next
+  to the button as "Open will be refused: ..."): the gate is enforced onboard
+  (the Runtime and the charger/gripper node refuse Open unless the aircraft is
+  in flight with upward thrust) and the rejection message is the toast. The
+  status bar's Gripper item shows the same state in every page of a profile
+  with payload.
 - `Perception`: PL mapper controls, powerline overview update, and perception
   diagnostics.
 - `Configuration`: structured parameter editor and snapshots.

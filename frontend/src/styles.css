@@ -2097,3 +2097,18 @@ code {
 .px4-reboot-stage--current { border-color: #2f5f8a; background: #e6f0fa; color: #17202a; }
 .px4-reboot-stage--failed { border-color: #9b1c31; background: #fde8ec; color: #7f1628; }
 .diagnostic-panel--rebooting .diagnostic-panel__heading span { background: #e6f0fa; color: #1d4466; }
+
+/* Magnetic gripper state on the Payload page: armed (waiting for a cable)
+   and latched stand out from open. */
+.gripper-state {
+  font-weight: 700;
+}
+
+.gripper-state--armed,
+.gripper-state--opening {
+  color: #8a5a00;
+}
+
+.gripper-state--closed {
+  color: #1d6b3a;
+}

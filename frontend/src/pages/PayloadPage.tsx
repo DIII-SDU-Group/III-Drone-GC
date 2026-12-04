@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { DisabledControl, ToastRegion, type CommandResult, type ToastMessage } from "../components";
 import type { RuntimeCommandDispatcher } from "../api/commands";
+import { ageText, cableHoldText, commandedText, gripperView } from "../format/gripper";
 import type { CommandResponse } from "../generated/contracts";
 import { profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
 
@@ -17,6 +18,8 @@ export function PayloadPage({
   const disabledReason = gripperDisabledReason(state);
   const profileRestriction = profileSurfaceUnavailableReason(state, "payload");
   const actionReason = gripperActionDisabledReason(disabledReason, pendingCommand);
+  const gripper = gripperView(state.domains.payload);
+  const openNoteId = useId();
 
   async function run(commandId: string) {
     if (pendingCommand) return;
@@ -41,7 +44,23 @@ export function PayloadPage({
         <dl className="status-list">
           <div>
             <dt>Gripper</dt>
-            <dd>{state.domains.payload?.gripper_status ?? "unknown"}</dd>
+            <dd className={`gripper-state gripper-state--${gripper.state}`} data-gripper-state={gripper.state}>{gripper.label}</dd>
+          </div>
+          <div>
+            <dt>Board status age</dt>
+            <dd>{ageText(gripper.boardStatusAgeS)}</dd>
+          </div>
+          <div>
+            <dt>Commanded</dt>
+            <dd>{commandedText(gripper)}</dd>
+          </div>
+          <div>
+            <dt>Last refusal</dt>
+            <dd>{gripper.lastRefusalReason ?? "none"}</dd>
+          </div>
+          <div>
+            <dt>Cable hold</dt>
+            <dd>{cableHoldText(gripper)}</dd>
           </div>
           <div>
             <dt>Charger</dt>
@@ -66,12 +85,25 @@ export function PayloadPage({
         <h3>Gripper Controls</h3>
         <div className="segmented-control" role="group" aria-label="Gripper commands">
           <DisabledControl reason={actionReason}>
-            <button type="button" aria-label="Open gripper" disabled={Boolean(actionReason)} onClick={() => void run("payload.gripper.open")}>Open</button>
+            <button
+              type="button"
+              aria-label="Open gripper"
+              aria-describedby={gripper.openPrecheck && !actionReason ? openNoteId : undefined}
+              disabled={Boolean(actionReason)}
+              onClick={() => void run("payload.gripper.open")}
+            >
+              Open
+            </button>
           </DisabledControl>
           <DisabledControl reason={actionReason}>
             <button type="button" aria-label="Close gripper" disabled={Boolean(actionReason)} onClick={() => void run("payload.gripper.close")}>Close</button>
           </DisabledControl>
         </div>
+        {/* The gate is enforced onboard (Runtime and the charger/gripper node);
+            the GUI always sends and shows why Open would be refused now. */}
+        {gripper.openPrecheck ? (
+          <p className="control-reason" id={openNoteId} role="note" aria-label="Open precheck">Open will be refused: {gripper.openPrecheck}</p>
+        ) : null}
       </section>
 
       <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
@@ -82,7 +114,9 @@ export function PayloadPage({
 // Open and Close are always offered whatever the reported gripper status: a
 // magnetic gripper's Close only arms it (it latches when a conducting cable
 // enters), so the status stays "open" and the operator must still be able to
-// send Open to disarm it, or resend either command.
+// send Open to disarm it, or resend either command. Whether Open is safe (the
+// aircraft in flight with upward thrust) is decided onboard: the Runtime and
+// the charger/gripper node refuse it, and the toast shows their reason.
 function gripperActionDisabledReason(globalReason?: string, pendingCommand?: string | null): string | undefined {
   if (globalReason) return globalReason;
   if (pendingCommand) return "A gripper command is pending.";

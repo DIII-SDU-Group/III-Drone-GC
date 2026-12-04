@@ -62,6 +62,23 @@ from threading import Lock
 import yaml
 
 ###############################################################################
+# Helpers
+###############################################################################
+
+def _gripper_response_name(code) -> str:
+    """The GripperCommand response code's constant name, e.g. REFUSED."""
+    for name in (
+        "GRIPPER_COMMAND_RESPONSE_SUCCESS",
+        "GRIPPER_COMMAND_RESPONSE_INVALID_COMMAND",
+        "GRIPPER_COMMAND_RESPONSE_ERROR",
+        "GRIPPER_COMMAND_RESPONSE_TIMEOUT",
+        "GRIPPER_COMMAND_RESPONSE_REFUSED",
+    ):
+        if getattr(GripperCommand.Response, name, None) == code:
+            return name[len("GRIPPER_COMMAND_RESPONSE_"):]
+    return f"response {code}"
+
+###############################################################################
 # Class
 ###############################################################################
 
@@ -796,26 +813,10 @@ class IIIGCNode(Node):
         )
         return cancelled
 
-    def send_open_gripper_command(self):
-        print("Sending open gripper command")
-
-        if self.action_status_lock_.acquire(blocking=True):
-            self.current_action = "OpenGripper"
-            self.action_status = "Waiting for reply"
-            self.action_status_lock_.release()
-
-        if not self.gripper_command_srv_client.wait_for_service(timeout_sec=5.0):
-            if self.action_status_lock_.acquire(blocking=True):
-                self.action_status = "Cancelled"
-                self.action_status_lock_.release()
-
-            return
-
-        req = GripperCommand.Request()
-        req.gripper_command = GripperCommand.Request.GRIPPER_COMMAND_OPEN
-
-        future = self.gripper_command_srv_client.call_async(req)
-        future.add_done_callback(self.gripper_command_response_callback)
+    # The legacy GUI has no Open gripper command (2026-12-04): opening the
+    # magnetic gripper of an aircraft perched on a cable drops it. Open is sent
+    # only through the onboard gate (GUI v2 / Runtime, the charger/gripper
+    # node's OPEN gate) or, on the bench, `iii payload gripper open --bench`.
 
     def send_close_gripper_command(self):
         print("Sending close gripper command")
@@ -842,8 +843,15 @@ class IIIGCNode(Node):
         response: GripperCommand.Response = future.result()
 
         if response.gripper_command_response != GripperCommand.Response.GRIPPER_COMMAND_RESPONSE_SUCCESS:
+            # The node says why (REFUSED by its gate, ERROR when the board
+            # link is down); show it instead of a bare "Cancelled".
+            status = _gripper_response_name(response.gripper_command_response)
+            message = str(getattr(response, "message", "") or "").strip()
+            if message:
+                status = f"{status}: {message}"
+            print(f"Gripper command not executed: {status}")
             if self.action_status_lock_.acquire(blocking=True):
-                self.action_status = "Cancelled"
+                self.action_status = status
                 self.action_status_lock_.release()
 
         else:

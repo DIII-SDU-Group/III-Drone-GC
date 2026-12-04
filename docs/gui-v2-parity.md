@@ -53,7 +53,7 @@ Coverage states:
 
 | Legacy GUI command/workflow | Legacy ROS/API path | GUI v2 mapping | Runtime command id / handler | Status |
 | --- | --- | --- | --- | --- |
-| Open gripper | `/payload/charger_gripper/gripper_command` | Payload page | `payload.gripper.open`, `PayloadCommandHandlers` | Covered |
+| Open gripper | `/payload/charger_gripper/gripper_command` (removed from the Tk GUI 2026-12-04: opening the magnetic gripper of a perched aircraft drops it) | Payload page; refused onboard unless the aircraft flies with upward thrust (Runtime pre-gate and the charger/gripper node's OPEN gate) | `payload.gripper.open`, `PayloadCommandHandlers` | Covered |
 | Close gripper | `/payload/charger_gripper/gripper_command` | Payload page | `payload.gripper.close`, `PayloadCommandHandlers` | Covered |
 | Start PL mapper | `/perception/pl_mapper/pl_mapper_command` | Perception page | `perception.pl_mapper.start`, `PerceptionCommandHandlers` | Covered |
 | Stop PL mapper | `/perception/pl_mapper/pl_mapper_command` | Perception page | `perception.pl_mapper.stop`, `PerceptionCommandHandlers` | Covered |

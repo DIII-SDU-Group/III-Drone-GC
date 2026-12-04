@@ -45,9 +45,9 @@ import {
 import { flightDisabledReason } from "../pages/FlightPage";
 import { operationCancelDisabledReason } from "../pages/OperationsPage";
 import { initialRuntimeStoreState, profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
-import { flightDataStatusSummary, px4LogBlocking } from "../format/flightData";
+import { flightDataStatusSummary, px4LogBlocking, storageWarning } from "../format/flightData";
 import { gripperStateLabel } from "../format/gripper";
-import { Px4LogDownloadBanner } from "../pages/FlightDataPage";
+import { Px4LogDownloadBanner, StorageWarningBanner } from "../pages/FlightDataPage";
 import { Px4RebootBanner } from "../pages/Px4RebootStatus";
 import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
 
@@ -190,6 +190,7 @@ export function AppShell({
           />
         ) : null}
         {currentPage.id !== "flight-data" ? <Px4LogDownloadBanner flightData={state.domains.flight_data} /> : null}
+        {currentPage.id !== "flight-data" ? <StorageWarningBanner flightData={state.domains.flight_data} /> : null}
         <Px4RebootBanner flightData={state.domains.flight_data} />
         {pendingCommand ? (
           <section className="command-transition" role="status">
@@ -366,7 +367,7 @@ export function StatusBar({ state, configurationHasPendingEdits = false, onNavig
         label="Flight data"
         value={summary.flightData}
         onClick={() => onNavigate("flight-data")}
-        alert={px4LogBlocking(state.domains.flight_data)}
+        alert={px4LogBlocking(state.domains.flight_data) || storageWarning(state.domains.flight_data)}
       />
       <StatusButton icon={XCircle} label="Health" value={summary.health} onClick={() => onNavigate("logs")} />
       <div className="status-actions">

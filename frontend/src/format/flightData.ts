@@ -110,8 +110,14 @@ export function flightDataStatusSummary(flightData: FlightDataDomainState | unde
     return parts.join(" / ");
   }
   const free = `${formatBytes(flightData.storage?.free_bytes, "space unknown")} free`;
+  if (flightData.storage?.recording_blocked) return `not recording / storage full / ${free}`;
+  const short = flightData.storage?.warning ? " / storage short" : "";
   const recording = flightData.recording;
   if (recording?.error) return `error: ${recording.error}`;
-  if (!recording?.active) return `not recording / ${free}`;
-  return ["REC", formatBytes(recording.size_bytes, "size unknown"), free].join(" / ");
+  if (!recording?.active) return `not recording / ${free}${short}`;
+  return ["REC", formatBytes(recording.size_bytes, "size unknown"), free].join(" / ") + short;
+}
+
+export function storageWarning(flightData: FlightDataDomainState | undefined): boolean {
+  return Boolean(flightData?.storage?.warning);
 }

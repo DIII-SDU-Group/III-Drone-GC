@@ -32,6 +32,7 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
   return (
     <div className="workflow-page flight-data-page">
       <Px4LogDownloadBanner flightData={flightData} />
+      <StorageWarningBanner flightData={flightData} />
       {flightData?.source_availability === "unavailable" ? (
         <p className="control-reason" role="alert">
           Flight data status unavailable: {flightData.error_reason ?? flightData.degraded_reason ?? "the system daemon does not answer"}
@@ -71,10 +72,26 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
           </div>
           <div>
             <dt>Kept free</dt>
-            <dd>{formatBytes(flightData?.storage?.min_free_bytes)}</dd>
+            <dd>{flightData?.storage?.keeps_unpulled === false ? "not enforced (nothing to pull here)" : formatBytes(flightData?.storage?.min_free_bytes)}</dd>
           </div>
+          <div>
+            <dt>Recording stops below</dt>
+            <dd>{formatBytes(flightData?.storage?.hard_floor_bytes)} free</dd>
+          </div>
+          {flightData?.storage?.unpulled_kept_count ? (
+            <div>
+              <dt>Kept, not pulled</dt>
+              <dd>
+                {flightData.storage.unpulled_kept_count} flight{flightData.storage.unpulled_kept_count === 1 ? "" : "s"} ({formatBytes(flightData.storage.unpulled_kept_bytes)})
+              </dd>
+            </div>
+          ) : null}
         </dl>
-        <p className="control-hint">The oldest whole flights are deleted beyond the budget or below the free space kept; never the open flight.</p>
+        <p className="control-hint">
+          {flightData?.storage?.keeps_unpulled === false
+            ? "The oldest whole flights are deleted beyond the budget; never for free space, never the open flight."
+            : "The oldest pulled flights are deleted beyond the budget or below the free space kept; never a flight that was not pulled, never the open flight. Below the hard floor no bag records."}
+        </p>
       </section>
 
       <section className="workflow-section">
@@ -89,6 +106,22 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
         <FlightDetail key={selected.id} flight={selected} now={now} client={flightDataClient} onClose={() => setSelectedId(null)} />
       ) : null}
     </div>
+  );
+}
+
+// Storage short: unpulled flights kept over the limits, or the recording
+// stopped at the hard floor. Shown on every page.
+export function StorageWarningBanner({ flightData }: { flightData: FlightDataDomainState | undefined }) {
+  const storage = flightData?.storage;
+  if (!storage?.warning) return null;
+  const blocked = storage.recording_blocked === true;
+  return (
+    <section className="critical-warning storage-warning-banner" role="alert" aria-label="Flight data storage warning">
+      <div>
+        <strong>{blocked ? "Recording stopped: flight data storage full" : "Flight data storage is short"}</strong>
+        <p>{storage.warning}.</p>
+      </div>
+    </section>
   );
 }
 

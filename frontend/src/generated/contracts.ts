@@ -290,6 +290,7 @@ export interface FlightDataRecording {
   topic_count?: number | null;
   started_at?: string | null;
   error?: string | null;
+  blocked?: boolean;
 }
 
 export interface FlightDataStorage {
@@ -297,6 +298,13 @@ export interface FlightDataStorage {
   budget_bytes?: number | null;
   min_free_bytes?: number | null;
   free_bytes?: number | null;
+  hard_floor_bytes?: number | null;
+  keeps_unpulled?: boolean | null;
+  unpulled_kept_count?: number;
+  unpulled_kept_bytes?: number;
+  recording_blocked?: boolean;
+  warning_kind?: string | null;
+  warning?: string | null;
 }
 
 export interface FlightPx4Log {

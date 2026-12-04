@@ -231,6 +231,47 @@ describe("FlightDataPage", () => {
     expect(value("Free")).toBe("46.6 GiB");
   });
 
+  it("warns when unpulled flights are kept over the storage limits", () => {
+    const short = flightData();
+    short.storage = {
+      ...short.storage,
+      free_bytes: 10_000_000_000,
+      hard_floor_bytes: 2_000_000_000,
+      keeps_unpulled: true,
+      unpulled_kept_count: 3,
+      unpulled_kept_bytes: 12_000_000_000,
+      recording_blocked: false,
+      warning_kind: "unpulled",
+      warning: "Flight data storage is short (10.0 GB free, below the 15.0 GB kept free) and the 3 oldest flights (12.0 GB) are not pulled, so nothing is deleted. Pull them (iii flight-data pull --all); recording continues down to 2.0 GB free, then stops",
+    };
+    render(<FlightDataPage state={state(short)} />);
+    const banner = screen.getByRole("alert", { name: "Flight data storage warning" });
+    expect(banner).toHaveTextContent("Flight data storage is short");
+    expect(banner).toHaveTextContent("are not pulled, so nothing is deleted. Pull them (iii flight-data pull --all)");
+    expect(value("Kept, not pulled")).toBe("3 flights (11.2 GiB)");
+    expect(value("Recording stops below")).toBe("1.9 GiB free");
+    expect(screen.getByText(/never a flight that was not pulled/)).toBeInTheDocument();
+  });
+
+  it("says when recording stopped at the hard floor and that SIM keeps no free-space floor", () => {
+    const full = flightData();
+    full.storage = {
+      ...full.storage,
+      free_bytes: 1_500_000_000,
+      hard_floor_bytes: 2_000_000_000,
+      keeps_unpulled: false,
+      min_free_bytes: null,
+      recording_blocked: true,
+      warning_kind: "floor",
+      warning: "Recording stopped: 1.50 GB free on the flight data disk, below the hard floor of 2.0 GB",
+    };
+    render(<FlightDataPage state={state(full)} />);
+    const banner = screen.getByRole("alert", { name: "Flight data storage warning" });
+    expect(banner).toHaveTextContent("Recording stopped: flight data storage full");
+    expect(value("Kept free")).toBe("not enforced (nothing to pull here)");
+    expect(screen.getByText(/never for free space/)).toBeInTheDocument();
+  });
+
   it("shows recording errors and an unavailable daemon", () => {
     const failing = flightData({ source_availability: "unavailable", error_reason: "No response from system daemon." });
     failing.recording = { ...failing.recording, active: false, error: "ros2 bag record exited" };

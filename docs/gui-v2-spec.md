@@ -693,17 +693,18 @@ GUI commands are gated by the current operational mode/control owner:
   - Read-only service calls may be allowed where they cannot affect runtime
     state.
   - Custom-operation actions are disabled.
-  - Gripper commands are disabled.
+  - Gripper commands are enabled: the GUI's Open and Close are the operator's
+    override (see `Payload` below).
   - Perception/PL mapper commands are disabled.
 - Custom Operation mode active:
   - Custom-operation actions are enabled.
   - Actions must be routed through the CustomOperation action path using the
     shared underlying operator-control code.
   - GUI should enforce one active custom operation at a time.
-  - Gripper commands and perception/PL mapper commands are conditionally
-    enabled only when no custom-operation action is active.
-  - While a custom operation action is running, gripper commands and
-    perception/PL mapper commands are rejected.
+  - Perception/PL mapper commands are conditionally enabled only when no
+    custom-operation action is active; while a custom operation action is
+    running they are rejected. The GUI's gripper Open and Close stay enabled
+    (the operator's override).
 - Other PX4 modes, for example Hold or Position:
   - Custom-operation actions are disabled.
   - Mission actions are disabled.
@@ -1368,25 +1369,30 @@ Dedicated pages:
 - `Operations`: custom operation action forms, active operation status, and
   cancel. Also includes Custom Operation activation for workflow convenience.
 - `Payload`: gripper/charger status and gripper commands. The Open and Close
-  buttons are always enabled whatever the reported gripper status, so either
-  command can be sent or resent at any time; they are disabled only while a
-  mission or a custom operation action is active, while commands are disabled,
-  in a profile without payload, or while a previous gripper command is still
-  pending. The magnetic gripper's Close only arms it (it latches when a
-  conducting cable enters), so the status can stay `open` after a successful
-  Close, and Open must stay available to disarm it. The displayed status is
-  always the board's reported status; `iii-runtime-api` never infers it from a
-  command result. The page shows the gripper's state (`Open`, `Armed (waiting
-  for cable)`, `Closed (latched)`, `Opening (board still reports CLOSED)`,
-  `Unknown`; from `payload.latest.gripper_state`, else the board status), the
-  board status age, the commanded state, the last refused Open and the cable
-  hold (why runtime restarts are refused). Open stays sendable even when the
-  Runtime reports why it would refuse it (`gripper_open_precheck`, shown next
-  to the button as "Open will be refused: ..."): the gate is enforced onboard
-  (the Runtime and the charger/gripper node refuse Open unless the aircraft is
-  in flight with upward thrust) and the rejection message is the toast. The
-  status bar's Gripper item shows the same state in every page of a profile
-  with payload.
+  buttons are always enabled and always sent, whatever the reported gripper
+  status, PX4's armed, landed or thrust state, the cable hold, a mission or a
+  custom operation, and also while an earlier gripper command is still
+  answering; they are disabled only in a profile without payload or while the
+  GUI cannot send commands to the Runtime API (disconnected). They carry the
+  operator's override (`GripperCommandParameters.operator_override`): the
+  Runtime sends them past its mission rule and Open check, and the
+  charger/gripper node past its OPEN gate; it logs a WARN naming what it
+  overrode and keeps an overridden OPEN until a Close. Mission trees, the MCP
+  and `iii payload gripper` never set it. An Open on a latched gripper of a
+  perched aircraft drops it: the page shows the state that tells (Closed
+  (latched), the cable hold). The magnetic gripper's Close only arms it (it
+  latches when a conducting cable enters), so the status can stay `open` after
+  a successful Close, and Open must stay available to disarm it. The displayed
+  status is always the board's reported status; `iii-runtime-api` never infers
+  it from a command result. The page shows the gripper's state (`Open`,
+  `Armed (waiting for cable)`, `Closed (latched)`, `Opening (board still
+  reports CLOSED)`, `Unknown`; from `payload.latest.gripper_state`, else the
+  board status), the board status age, the commanded state, the last refused
+  Open and the cable hold: read-only evidence that the aircraft may hang on the
+  cable (`payload.latest.cable_hold_reason`; it refuses nothing). The toast
+  shows the node's message, which names what an override overrode. The status
+  bar's Gripper item shows the same state in every page of a profile with
+  payload.
 - `Perception`: PL mapper controls, powerline overview update, and perception
   diagnostics.
 - `Configuration`: structured parameter editor and snapshots.

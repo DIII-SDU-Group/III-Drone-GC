@@ -1,10 +1,18 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { DisabledControl, ToastRegion, type CommandResult, type ToastMessage } from "../components";
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import { ageText, cableHoldText, commandedText, gripperView } from "../format/gripper";
-import type { CommandResponse } from "../generated/contracts";
+import type { CommandResponse, GripperCommandParameters } from "../generated/contracts";
 import { profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
+
+// The GUI's Open and Close are the operator's decision: they always reach the
+// charger/gripper board, whatever PX4's armed, landed or thrust state, the
+// board's reported state, the cable hold or the mission state. The Runtime
+// sends them past its mission rule and Open check, and the node past its OPEN
+// gate (it logs a WARN naming what it overrode and keeps an overridden OPEN
+// until a Close). Mission trees, the MCP and the CLI never set this.
+const OPERATOR_OVERRIDE = { operator_override: true } satisfies GripperCommandParameters;
 
 export function PayloadPage({
   state,
@@ -14,25 +22,18 @@ export function PayloadPage({
   dispatchCommand: RuntimeCommandDispatcher;
 }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [pendingCommand, setPendingCommand] = useState<string | null>(null);
-  const disabledReason = gripperDisabledReason(state);
   const profileRestriction = profileSurfaceUnavailableReason(state, "payload");
-  const actionReason = gripperActionDisabledReason(disabledReason, pendingCommand);
+  const actionReason = gripperDisabledReason(state);
   const gripper = gripperView(state.domains.payload);
-  const openNoteId = useId();
 
   async function run(commandId: string) {
-    if (pendingCommand) return;
-    setPendingCommand(commandId);
     try {
-      const response = await dispatchCommand(commandId);
+      const response = await dispatchCommand(commandId, OPERATOR_OVERRIDE);
       const result = commandResponseToResult(response);
       setToasts((current) => [...current, { ...result, autoDismissMs: response.accepted ? 2400 : undefined }]);
     } catch (error) {
       const result = errorToResult(commandId, error);
       setToasts((current) => [...current, result]);
-    } finally {
-      setPendingCommand(null);
     }
   }
 
@@ -88,7 +89,6 @@ export function PayloadPage({
             <button
               type="button"
               aria-label="Open gripper"
-              aria-describedby={gripper.openPrecheck && !actionReason ? openNoteId : undefined}
               disabled={Boolean(actionReason)}
               onClick={() => void run("payload.gripper.open")}
             >
@@ -99,11 +99,6 @@ export function PayloadPage({
             <button type="button" aria-label="Close gripper" disabled={Boolean(actionReason)} onClick={() => void run("payload.gripper.close")}>Close</button>
           </DisabledControl>
         </div>
-        {/* The gate is enforced onboard (Runtime and the charger/gripper node);
-            the GUI always sends and shows why Open would be refused now. */}
-        {gripper.openPrecheck ? (
-          <p className="control-reason" id={openNoteId} role="note" aria-label="Open precheck">Open will be refused: {gripper.openPrecheck}</p>
-        ) : null}
       </section>
 
       <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
@@ -111,18 +106,14 @@ export function PayloadPage({
   );
 }
 
-// Open and Close are always offered whatever the reported gripper status: a
+// Open and Close are always offered and always sent (OPERATOR_OVERRIDE),
+// whatever the reported gripper status, the mission or custom operation and
+// the aircraft's state, also while an earlier command is still answering: a
 // magnetic gripper's Close only arms it (it latches when a conducting cable
 // enters), so the status stays "open" and the operator must still be able to
-// send Open to disarm it, or resend either command. Whether Open is safe (the
-// aircraft in flight with upward thrust) is decided onboard: the Runtime and
-// the charger/gripper node refuse it, and the toast shows their reason.
-function gripperActionDisabledReason(globalReason?: string, pendingCommand?: string | null): string | undefined {
-  if (globalReason) return globalReason;
-  if (pendingCommand) return "A gripper command is pending.";
-  return undefined;
-}
-
+// send Open to disarm it, or resend either command. They are disabled only
+// where nothing can reach a board: a profile without payload, or commands
+// disabled because the Runtime API is not connected.
 function gripperDisabledReason(state: RuntimeStoreState): string | undefined {
   const profileRestriction = profileSurfaceUnavailableReason(state, "payload");
   if (profileRestriction) {
@@ -130,12 +121,6 @@ function gripperDisabledReason(state: RuntimeStoreState): string | undefined {
   }
   if (state.connection.commands_disabled_reason) {
     return state.connection.commands_disabled_reason;
-  }
-  if (state.domains.mission?.latest?.mission_active === true || state.domains.mission?.mission_state === "active") {
-    return "gripper commands are disabled in Mission mode";
-  }
-  if (state.domains.operation?.latest?.operation_active === true || state.domains.operation?.active_operation_id) {
-    return "gripper commands are disabled while a custom operation action is active";
   }
   return undefined;
 }

@@ -13,7 +13,6 @@ describe("gripperView", () => {
         gripper_commanded: "close",
         gripper_commanded_age_s: 12.4,
         gripper_last_refusal_reason: "OPEN refused: not in flight",
-        gripper_open_precheck: "not in flight",
         cable_hold_reason: null,
       },
     });
@@ -25,12 +24,14 @@ describe("gripperView", () => {
       commanded: "close",
       commandedAgeS: 12.4,
       lastRefusalReason: "OPEN refused: not in flight",
-      openPrecheck: "not in flight",
       cableHoldReason: null,
       cableHoldKnown: true,
     });
     expect(commandedText(view)).toBe("Close (arm) (reported 12 s ago)");
     expect(cableHoldText(view)).toBe("none");
+    expect(cableHoldText({ ...view, cableHoldReason: "Core reports the aircraft on the cable" })).toBe(
+      "the aircraft may hang on the cable: Core reports the aircraft on the cable",
+    );
   });
 
   it.each([
@@ -58,7 +59,7 @@ describe("gripperView", () => {
         gripper_status_age_s: "0.4",
         gripper_commanded: "toggle",
         gripper_last_refusal_reason: "",
-        gripper_open_precheck: 3,
+        cable_hold_reason: 3,
       },
     });
 
@@ -67,7 +68,7 @@ describe("gripperView", () => {
     expect(view.boardStatusAgeS).toBeNull();
     expect(view.commanded).toBe("unknown");
     expect(view.lastRefusalReason).toBeNull();
-    expect(view.openPrecheck).toBeNull();
+    expect(view.cableHoldReason).toBeNull();
   });
 
   it("formats ages", () => {

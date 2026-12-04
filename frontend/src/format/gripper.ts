@@ -13,7 +13,7 @@ export type GripperView = {
   commanded: "open" | "close" | "unknown";
   commandedAgeS: number | null;
   lastRefusalReason: string | null;
-  openPrecheck: string | null;
+  // Read-only evidence that the aircraft may hang on the cable (it refuses nothing).
   cableHoldReason: string | null;
   // False on an older Runtime that does not report the cable hold at all.
   cableHoldKnown: boolean;
@@ -45,7 +45,6 @@ export function gripperView(payload: PayloadDomainState | null | undefined): Gri
     commanded: commanded === "open" || commanded === "close" ? commanded : "unknown",
     commandedAgeS: seconds(latest.gripper_commanded_age_s),
     lastRefusalReason: text(latest.gripper_last_refusal_reason),
-    openPrecheck: text(latest.gripper_open_precheck),
     cableHoldReason: text(latest.cable_hold_reason),
     cableHoldKnown: "cable_hold_reason" in latest,
   };
@@ -66,8 +65,9 @@ export function commandedText(view: GripperView): string {
   return view.commandedAgeS === null || view.commanded === "unknown" ? name : `${name} (reported ${ageText(view.commandedAgeS)} ago)`;
 }
 
+// The cable hold only informs: restarts and the gripper controls go ahead.
 export function cableHoldText(view: GripperView): string {
-  if (view.cableHoldReason) return `restarts refused: ${view.cableHoldReason}`;
+  if (view.cableHoldReason) return `the aircraft may hang on the cable: ${view.cableHoldReason}`;
   return view.cableHoldKnown ? "none" : "unknown";
 }
 

@@ -1009,6 +1009,10 @@ export interface FlightTimeline {
   unreadable_lines?: number;
 }
 
+export interface GripperCommandParameters {
+  operator_override?: boolean;
+}
+
 export interface MapState {
   source_label?: string | null;
   source_timestamp?: string | null;
@@ -1124,6 +1128,7 @@ export const CONTRACT_MODEL_NAMES = [
   "ConfigurationApplyResponse",
   "ConfigurationManifest",
   "FlightTimeline",
+  "GripperCommandParameters",
   "MapState",
   "OperatorEvent",
   "OperatorStatePatch",

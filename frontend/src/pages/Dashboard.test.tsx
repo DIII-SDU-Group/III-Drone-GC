@@ -98,11 +98,11 @@ describe("Dashboard", () => {
     latched.domains.payload = {
       ...latched.domains.payload,
       gripper_status: "closed",
-      latest: { gripper_state: "closed", gripper_state_label: "Closed (latched)", cable_hold_reason: "the gripper is latched on a cable" },
+      latest: { gripper_state: "closed", gripper_state_label: "Closed (latched)", cable_hold_reason: "the gripper reports CLOSED (latched)" },
     };
     rerender(<Dashboard state={latched} />);
     expect(within(panel()).getByText("Closed (latched)")).toBeInTheDocument();
-    expect(within(panel()).getByText("restarts refused: the gripper is latched on a cable")).toBeInTheDocument();
+    expect(within(panel()).getByText("the aircraft may hang on the cable: the gripper reports CLOSED (latched)")).toBeInTheDocument();
   });
 
   it("makes stale, degraded, and missing state visually clear", () => {

@@ -1,6 +1,6 @@
 import { MapView } from "../components";
 import { externalVisionRows, externalVisionStatus } from "../format/externalVision";
-import { gripperView } from "../format/gripper";
+import { cableHoldText, gripperView } from "../format/gripper";
 import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
 import type { MapState } from "../generated/contracts";
 import { profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
@@ -160,7 +160,7 @@ function dashboardCategories(
         { label: "Gripper", value: gripper.label },
         { label: "Charger", value: payload?.charger_status ?? "unknown" },
         { label: "Battery", value: payload?.battery_voltage != null ? `${payload.battery_voltage} V` : "unknown" },
-        ...(gripper.cableHoldReason ? [{ label: "Cable hold", value: `restarts refused: ${gripper.cableHoldReason}` }] : []),
+        ...(gripper.cableHoldReason ? [{ label: "Cable hold", value: cableHoldText(gripper) }] : []),
       ],
     },
     {

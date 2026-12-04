@@ -16,6 +16,7 @@ export function PayloadPage({
   const [pendingCommand, setPendingCommand] = useState<string | null>(null);
   const disabledReason = gripperDisabledReason(state);
   const profileRestriction = profileSurfaceUnavailableReason(state, "payload");
+  const actionReason = gripperActionDisabledReason(disabledReason, pendingCommand);
 
   async function run(commandId: string) {
     if (pendingCommand) return;
@@ -63,12 +64,12 @@ export function PayloadPage({
 
       <section className="workflow-section">
         <h3>Gripper Controls</h3>
-        <div className="segmented-control" role="group" aria-label="Gripper state">
-          <DisabledControl reason={gripperActionDisabledReason(state, "open", disabledReason, pendingCommand)}>
-            <button type="button" aria-label="Open gripper" aria-pressed={state.domains.payload?.gripper_status === "open"} disabled={Boolean(gripperActionDisabledReason(state, "open", disabledReason, pendingCommand))} onClick={() => void run("payload.gripper.open")}>Open</button>
+        <div className="segmented-control" role="group" aria-label="Gripper commands">
+          <DisabledControl reason={actionReason}>
+            <button type="button" aria-label="Open gripper" disabled={Boolean(actionReason)} onClick={() => void run("payload.gripper.open")}>Open</button>
           </DisabledControl>
-          <DisabledControl reason={gripperActionDisabledReason(state, "closed", disabledReason, pendingCommand)}>
-            <button type="button" aria-label="Close gripper" aria-pressed={state.domains.payload?.gripper_status === "closed"} disabled={Boolean(gripperActionDisabledReason(state, "closed", disabledReason, pendingCommand))} onClick={() => void run("payload.gripper.close")}>Closed</button>
+          <DisabledControl reason={actionReason}>
+            <button type="button" aria-label="Close gripper" disabled={Boolean(actionReason)} onClick={() => void run("payload.gripper.close")}>Close</button>
           </DisabledControl>
         </div>
       </section>
@@ -78,10 +79,13 @@ export function PayloadPage({
   );
 }
 
-function gripperActionDisabledReason(state: RuntimeStoreState, target: "open" | "closed", globalReason?: string, pendingCommand?: string | null): string | undefined {
+// Open and Close are always offered whatever the reported gripper status: a
+// magnetic gripper's Close only arms it (it latches when a conducting cable
+// enters), so the status stays "open" and the operator must still be able to
+// send Open to disarm it, or resend either command.
+function gripperActionDisabledReason(globalReason?: string, pendingCommand?: string | null): string | undefined {
   if (globalReason) return globalReason;
-  if (pendingCommand) return "A gripper transition is pending.";
-  if (state.domains.payload?.gripper_status === target) return `Gripper is already ${target}.`;
+  if (pendingCommand) return "A gripper command is pending.";
   return undefined;
 }
 

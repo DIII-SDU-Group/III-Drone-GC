@@ -44,7 +44,7 @@ describe("PayloadPage", () => {
     expect(screen.getByText("18.5 W")).toBeInTheDocument();
   });
 
-  it("wires stateful gripper open and close commands", async () => {
+  it("wires gripper open and close commands", async () => {
     const dispatchCommand = vi.fn().mockResolvedValue({
       request_id: "open-1",
       command_id: "payload.gripper.open",
@@ -61,6 +61,38 @@ describe("PayloadPage", () => {
     await waitFor(() => expect(dispatchCommand).toHaveBeenCalledWith("payload.gripper.close"));
   });
 
+  it.each(["open", "closed", "unknown"])("offers Open and Close whatever the reported status (%s)", async (gripperStatus) => {
+    let calls = 0;
+    const dispatchCommand = vi.fn().mockImplementation(async (commandId: string) => ({
+      request_id: `gripper-${++calls}`,
+      command_id: commandId,
+      accepted: true,
+    }));
+    const current = state();
+    current.domains.payload = { ...current.domains.payload, gripper_status: gripperStatus };
+    render(<PayloadPage state={current} dispatchCommand={dispatchCommand} />);
+    const openButton = () => screen.getByRole("button", { name: "Open gripper" });
+    const closeButton = () => screen.getByRole("button", { name: "Close gripper" });
+
+    expect(openButton()).toBeEnabled();
+    expect(closeButton()).toBeEnabled();
+    expect(openButton()).toHaveTextContent(/^Open$/);
+    expect(closeButton()).toHaveTextContent(/^Close$/);
+    expect(screen.queryByText("Closed")).not.toBeInTheDocument();
+
+    for (const [button, expectedCalls] of [[openButton, 1], [closeButton, 2], [closeButton, 3], [openButton, 4]] as const) {
+      await waitFor(() => expect(button()).toBeEnabled());
+      fireEvent.click(button());
+      await waitFor(() => expect(dispatchCommand).toHaveBeenCalledTimes(expectedCalls));
+    }
+    expect(dispatchCommand.mock.calls.map(([command]) => command)).toEqual([
+      "payload.gripper.open",
+      "payload.gripper.close",
+      "payload.gripper.close",
+      "payload.gripper.open",
+    ]);
+  });
+
   it("disables gripper controls in mission mode", () => {
     render(
       <PayloadPage
@@ -70,6 +102,8 @@ describe("PayloadPage", () => {
     );
 
     expect(screen.getByRole("button", { name: "Open gripper" })).toHaveAccessibleDescription("gripper commands are disabled in Mission mode");
+    expect(screen.getByRole("button", { name: "Open gripper" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Close gripper" })).toBeDisabled();
   });
 
   it("disables gripper controls during active custom operation", () => {
@@ -81,6 +115,8 @@ describe("PayloadPage", () => {
     );
 
     expect(screen.getByRole("button", { name: "Close gripper" })).toHaveAccessibleDescription("gripper commands are disabled while a custom operation action is active");
+    expect(screen.getByRole("button", { name: "Open gripper" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Close gripper" })).toBeDisabled();
   });
 
   it("disables gripper controls with the reason when the profile has no payload", () => {

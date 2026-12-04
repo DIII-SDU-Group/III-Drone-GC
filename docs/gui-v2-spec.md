@@ -1352,7 +1352,16 @@ Dedicated pages:
   activation, and PX4 status.
 - `Operations`: custom operation action forms, active operation status, and
   cancel. Also includes Custom Operation activation for workflow convenience.
-- `Payload`: gripper/charger status and gripper commands.
+- `Payload`: gripper/charger status and gripper commands. The Open and Close
+  buttons are always enabled whatever the reported gripper status, so either
+  command can be sent or resent at any time; they are disabled only while a
+  mission or a custom operation action is active, while commands are disabled,
+  in a profile without payload, or while a previous gripper command is still
+  pending. The magnetic gripper's Close only arms it (it latches when a
+  conducting cable enters), so the status can stay `open` after a successful
+  Close, and Open must stay available to disarm it. The displayed status is
+  always the board's reported status; `iii-runtime-api` never infers it from a
+  command result.
 - `Perception`: PL mapper controls, powerline overview update, and perception
   diagnostics.
 - `Configuration`: structured parameter editor and snapshots.

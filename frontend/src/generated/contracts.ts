@@ -162,6 +162,9 @@ export interface ExternalVisionState {
   lab_stamp_age_ms?: number | null;
   origin_sent?: boolean | null;
   rigid_body_id?: string | null;
+  relay_calibrated?: boolean | null;
+  relay_forwarding?: boolean | null;
+  relay_calibration_message?: string | null;
   ev_pos_fused?: boolean | null;
   ev_hgt_fused?: boolean | null;
   ev_yaw_fused?: boolean | null;
@@ -606,6 +609,12 @@ export interface OptiTrackCalibrationState {
   applied_roll_deg?: number | null;
   applied_pitch_deg?: number | null;
   applied_yaw_deg?: number | null;
+  rigid_body_id?: number | null;
+  calibration_file?: string | null;
+  calibrated?: boolean | null;
+  calibration_message?: string | null;
+  calibrated_at?: string | null;
+  calibration_source?: string | null;
   freshness?: Freshness;
   timestamp?: string | null;
   persisted?: boolean | null;

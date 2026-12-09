@@ -1,9 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RuntimeStoreState } from "../state";
 import { AppShell, type AppShellProps } from "./AppShell";
+import { pageForPath, pathForPage } from "./routes";
 
 function accepted(commandId: string) {
   return Promise.resolve({
@@ -429,5 +430,93 @@ describe("AppShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
 
     expect(screen.getByRole("heading", { name: "Runtime" })).toBeInTheDocument();
+  });
+});
+
+describe("AppShell page URLs", () => {
+  beforeEach(() => localStorage.clear());
+
+  function goBack(path: string) {
+    act(() => {
+      window.history.replaceState(null, "", path);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+  }
+
+  it("gives every page its own path and reads each back", () => {
+    const pages = ["dashboard", "mission", "payload", "perception", "configuration", "flight-data", "logs", "map", "flight", "operations", "runtime"] as const;
+    const paths = pages.map(pathForPage);
+    expect(new Set(paths).size).toBe(pages.length);
+    expect(pathForPage("dashboard")).toBe("/");
+    expect(pathForPage("operations")).toBe("/custom-operations");
+    for (const page of pages) {
+      expect(pageForPath(pathForPage(page))).toBe(page);
+      expect(pageForPath(`${pathForPage(page)}/`.replace("//", "/"))).toBe(page);
+    }
+    expect(pageForPath("/no-such-page")).toBeNull();
+  });
+
+  it("opens the page its URL names, as after a reload or a deep link", () => {
+    window.history.replaceState(null, "", "/custom-operations");
+    renderAppShell({ state: state() });
+
+    expect(screen.getByRole("heading", { name: "Custom operations" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Operator pages")).getByRole("button", { name: "Custom operations" })).toHaveAttribute("aria-current", "page");
+    expect(document.title).toBe("Custom operations · III Drone Ground Control");
+  });
+
+  it("shows the start page for an unknown path and corrects the URL", () => {
+    window.history.replaceState(null, "", "/no-such-page");
+    renderAppShell({ state: state() });
+
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it("puts each page change in the URL, and back and forward move between pages", () => {
+    renderAppShell({ state: state() });
+    const nav = screen.getByLabelText("Operator pages");
+    const lengthBefore = window.history.length;
+
+    fireEvent.click(within(nav).getByRole("button", { name: "Mission" }));
+    expect(window.location.pathname).toBe("/mission");
+    fireEvent.click(within(nav).getByRole("button", { name: "Flight data" }));
+    expect(window.location.pathname).toBe("/flight-data");
+    expect(window.history.length).toBe(lengthBefore + 2);
+    // The page already shown adds no history entry.
+    fireEvent.click(within(nav).getByRole("button", { name: "Flight data" }));
+    expect(window.history.length).toBe(lengthBefore + 2);
+
+    goBack("/mission");
+    expect(screen.getByRole("heading", { name: "Mission" })).toBeInTheDocument();
+    goBack("/");
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    goBack("/flight-data");
+    expect(screen.getByRole("heading", { name: "Flight data" })).toBeInTheDocument();
+  });
+
+  it("status bar links change the URL too", () => {
+    renderAppShell({ state: state() });
+
+    fireEvent.click(within(screen.getByLabelText("Global runtime status")).getByRole("button", { name: /Runtime/ }));
+
+    expect(screen.getByRole("heading", { name: "Runtime" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/runtime");
+  });
+
+  it("asks before Back leaves staged configuration edits, and stays on the configuration URL", () => {
+    window.history.replaceState(null, "", "/configuration");
+    renderAppShell({ state: state(), dispatchCommand: vi.fn() });
+    fireEvent.change(screen.getByLabelText("/control/gains/p"), { target: { value: "2.5" } });
+
+    goBack("/mission");
+
+    expect(screen.getByRole("dialog", { name: "Pending edits" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Configuration" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/configuration");
+
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("heading", { name: "Mission" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/mission");
   });
 });

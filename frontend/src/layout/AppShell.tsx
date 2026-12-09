@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import {
   CriticalWarningBanner,
@@ -50,19 +50,9 @@ import { gripperStateLabel } from "../format/gripper";
 import { Px4LogDownloadBanner, StorageWarningBanner } from "../pages/FlightDataPage";
 import { Px4RebootBanner } from "../pages/Px4RebootStatus";
 import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
+import { canonicalizeLocation, pageFromLocation, pushPage, type AppPage } from "./routes";
 
-export type AppPage =
-  | "mission"
-  | "dashboard"
-  | "runtime"
-  | "flight"
-  | "operations"
-  | "payload"
-  | "perception"
-  | "configuration"
-  | "flight-data"
-  | "logs"
-  | "map";
+export type { AppPage };
 
 export type AppShellProps = {
   state?: RuntimeStoreState;
@@ -97,7 +87,8 @@ export function AppShell({
   logsClient,
   flightDataClient,
 }: AppShellProps) {
-  const [activePage, setActivePage] = useState<AppPage>("dashboard");
+  // The page is the URL's: a reload stays on it, back and forward move between pages.
+  const [activePage, setActivePage] = useState<AppPage>(pageFromLocation);
   const [configurationHasPendingEdits, setConfigurationHasPendingEdits] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<AppPage | null>(null);
   const [configurationDiscardToken, setConfigurationDiscardToken] = useState(0);
@@ -116,13 +107,59 @@ export function AppShell({
     setAcknowledgedAlerts(next);
   }
 
+  function leavingConfigurationWithEdits(page: AppPage): boolean {
+    return activePage === "configuration" && page !== "configuration" && configurationHasPendingEdits;
+  }
+
+  function showPage(page: AppPage) {
+    pushPage(page);
+    setActivePage(page);
+  }
+
   function requestPageChange(page: AppPage) {
-    if (activePage === "configuration" && page !== "configuration" && configurationHasPendingEdits) {
+    if (leavingConfigurationWithEdits(page)) {
       setPendingNavigation(page);
       return;
     }
-    setActivePage(page);
+    showPage(page);
   }
+
+  // Back or forward: the browser has already moved to the other page's URL.
+  // Leaving staged configuration edits asks first, on the configuration URL.
+  const handleHistoryNavigation = useEffectEvent(() => {
+    const page = pageFromLocation();
+    if (leavingConfigurationWithEdits(page)) {
+      pushPage("configuration");
+      setPendingNavigation(page);
+      return;
+    }
+    setPendingNavigation(null);
+    setActivePage(page);
+  });
+
+  useEffect(() => {
+    // An alias or unknown path shows its page under the page's own URL.
+    canonicalizeLocation(pageFromLocation());
+    const onPopState = () => handleHistoryNavigation();
+    globalThis.addEventListener?.("popstate", onPopState);
+    return () => globalThis.removeEventListener?.("popstate", onPopState);
+  }, []);
+
+  // A reload or a closed tab would drop staged configuration edits.
+  useEffect(() => {
+    if (!configurationHasPendingEdits) {
+      return undefined;
+    }
+    const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    globalThis.addEventListener?.("beforeunload", onBeforeUnload);
+    return () => globalThis.removeEventListener?.("beforeunload", onBeforeUnload);
+  }, [configurationHasPendingEdits]);
+
+  useEffect(() => {
+    if (globalThis.document) {
+      globalThis.document.title = `${currentPage.label} · III Drone Ground Control`;
+    }
+  }, [currentPage.label]);
 
   function discardConfigurationEditsAndNavigate() {
     const nextPage = pendingNavigation;
@@ -130,7 +167,7 @@ export function AppShell({
     setConfigurationHasPendingEdits(false);
     setPendingNavigation(null);
     if (nextPage) {
-      setActivePage(nextPage);
+      showPage(nextPage);
     }
   }
 
@@ -158,6 +195,7 @@ export function AppShell({
               key={page.id}
               type="button"
               className={page.id === activePage ? "nav-item nav-item--active" : "nav-item"}
+              aria-current={page.id === activePage ? "page" : undefined}
               onClick={() => requestPageChange(page.id)}
             >
               <Icon aria-hidden="true" size={18} />
@@ -205,7 +243,7 @@ export function AppShell({
           <RuntimePage
             state={state}
             dispatchCommand={dispatchCommand}
-            onOpenLogs={() => setActivePage("logs")}
+            onOpenLogs={() => requestPageChange("logs")}
           />
         ) : null}
         {currentPage.id === "flight" ? <FlightPage state={state} dispatchCommand={dispatchCommand} /> : null}

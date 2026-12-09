@@ -4,6 +4,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { RuntimeStoreState } from "../state";
+import { customOperationActivationDisabledReason } from "./FlightPage";
 import { OperationsPage } from "./OperationsPage";
 
 function state(overrides: Partial<RuntimeStoreState> = {}): RuntimeStoreState {
@@ -244,5 +245,117 @@ describe("OperationsPage", () => {
     fireEvent.pointerUp(cancelButton);
 
     expect(dispatchCommand).toHaveBeenCalledWith("custom_operation.cancel", {});
+  });
+});
+
+describe("OperationsPage Custom Operation activation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Hovering under the pilot in Position: Custom Operation can be selected.
+  function hovering(overrides: Partial<RuntimeStoreState["domains"]> = {}): RuntimeStoreState {
+    return state({
+      domains: {
+        system: { booted: true, active: true, freshness: "fresh" },
+        vehicle: { armed: true, in_air: true, nav_state: "position", freshness: "fresh", latest: { command_transport: { command_available: true } } },
+        control: { owner: "unknown", freshness: "fresh", latest: { command_permissions: { "custom_operation.activate": [], "px4.hold": [] } } },
+        operation: { status: "idle", latest: { custom_operation_modes_registered: true }, freshness: "fresh" },
+        perception: { freshness: "fresh" },
+        powerline: { freshness: "fresh" },
+        ...overrides,
+      },
+      command_results: [],
+    });
+  }
+
+  const activateButton = () => screen.getByRole("button", { name: "Activate custom operation" });
+
+  it("activates Custom Operation with press-and-hold and the Flight page's command", () => {
+    vi.useFakeTimers();
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "activate-1", command_id: "custom_operation.activate", accepted: true });
+    render(<OperationsPage state={hovering()} dispatchCommand={dispatchCommand} />);
+
+    expect(screen.getByRole("region", { name: "Custom Operation mode" })).toHaveTextContent("inactive");
+    expect(activateButton()).toBeEnabled();
+    // A click is not a confirmation.
+    fireEvent.pointerDown(activateButton());
+    fireEvent.pointerUp(activateButton());
+    expect(dispatchCommand).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(activateButton());
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+
+    expect(dispatchCommand).toHaveBeenCalledTimes(1);
+    expect(dispatchCommand).toHaveBeenCalledWith("custom_operation.activate");
+  });
+
+  it("is gated exactly as on the Flight page and says why", () => {
+    const cases: Array<[string, RuntimeStoreState]> = [
+      ["runtime refusal", hovering({ control: { owner: "unknown", freshness: "fresh", latest: { command_permissions: { "custom_operation.activate": ["Custom Operation mode is already active"] } } } })],
+      ["on the ground", hovering({ vehicle: { armed: false, in_air: false, nav_state: "position", freshness: "fresh" } })],
+      ["stack stopped", hovering({ system: { booted: true, active: false, freshness: "fresh" } })],
+      ["mode not registered", hovering({ operation: { status: "idle", latest: { custom_operation_modes_registered: false }, freshness: "fresh" } })],
+      ["stale vehicle", hovering({ vehicle: { armed: true, in_air: true, freshness: "stale" } })],
+    ];
+    for (const [label, caseState] of cases) {
+      const reason = customOperationActivationDisabledReason(caseState);
+      expect(reason, label).toBeTruthy();
+      const view = render(<OperationsPage state={caseState} dispatchCommand={vi.fn()} />);
+      expect(activateButton(), label).toBeDisabled();
+      expect(screen.getByText(`Activation unavailable: ${reason}`), label).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("shows the activation's transition and its failure", () => {
+    const transition = (status: string, message: string | null) =>
+      hovering({
+        control: {
+          owner: status === "transitioning" ? "transitioning" : "degraded_conflict",
+          freshness: "fresh",
+          latest: { transition: { target: "custom_operation", command_id: "custom_operation.activate", status, message } },
+        },
+      });
+    const view = render(<OperationsPage state={transition("transitioning", null)} dispatchCommand={vi.fn()} />);
+    expect(screen.getByText("activating, waiting for PX4 to confirm the mode")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    view.rerender(<OperationsPage state={transition("timed_out", "Custom Operation mode was not confirmed before the transition timeout")} dispatchCommand={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Custom Operation activation timed out: Custom Operation mode was not confirmed before the transition timeout",
+    );
+  });
+
+  it("shows a refused activation command", () => {
+    const refused = hovering();
+    refused.command_results = [
+      { request_id: "a-1", command_id: "custom_operation.activate", status: "rejected", rejection: { code: "forbidden", message: "Custom Operation mode is not registered" } },
+    ] as RuntimeStoreState["command_results"];
+    render(<OperationsPage state={refused} dispatchCommand={vi.fn()} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Custom Operation activation rejected: Custom Operation mode is not registered");
+  });
+
+  it("shows the selected mode and leaves it with Hold", () => {
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "hold-1", command_id: "px4.hold", accepted: true });
+    const selected = hovering({
+      vehicle: { armed: true, in_air: true, nav_state: "custom_operation", freshness: "fresh", latest: { command_transport: { command_available: true } } },
+      operation: { status: "custom_operation_idle", latest: { custom_operation_modes_registered: true, operation_active: false }, freshness: "fresh" },
+      control: { owner: "custom_operation", freshness: "fresh", latest: { command_permissions: { "custom_operation.activate": ["Custom Operation mode is already active"], "px4.hold": [] } } },
+    });
+    render(<OperationsPage state={selected} dispatchCommand={dispatchCommand} />);
+
+    const mode = screen.getByRole("region", { name: "Custom Operation mode" });
+    expect(mode).toHaveTextContent("selected");
+    expect(mode).toHaveTextContent("custom_operation");
+    expect(activateButton()).toBeDisabled();
+    const hold = screen.getByRole("button", { name: "Hold (leave Custom Operation)" });
+    fireEvent.pointerDown(hold);
+    fireEvent.pointerUp(hold);
+
+    expect(dispatchCommand).toHaveBeenCalledWith("px4.hold");
   });
 });

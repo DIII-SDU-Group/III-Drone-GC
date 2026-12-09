@@ -553,6 +553,10 @@ Candidate additions for GUI v2:
     specification.
   - Show current control owner.
 - Custom operation panel:
+  - Activate CustomOperation with the same press-and-hold control, runtime
+    command (`custom_operation.activate`) and disabled reasons as the Flight
+    page; show the mode's state, the activation's transition and its failure,
+    and Hold to leave the mode (there is no separate deactivate command).
   - Start typed operations.
   - Show active operation progress, feedback, rejection reason, and result.
   - Cancel active operation.
@@ -755,7 +759,13 @@ Configuration UI model:
 - Frontend-staged-but-not-applied parameter edits are a temporary frontend
   state, distinct from runtime `Unsaved` status.
 - Navigating away from the Configuration page with pending parameter edits
-  prompts the operator to confirm discarding pending changes.
+  prompts the operator to confirm discarding pending changes; so does the
+  browser's Back button, and a reload asks the browser's own confirmation.
+- A parameter's edit control, parsing and validation follow its manifest
+  `value_type`, never the shape of its current value: a `float` whose value is
+  whole (3.0) accepts any decimal, and the configuration server converts each
+  edited value to the schema type before setting it (a browser sends 3.0 as
+  3).
 - The pending-edit navigation prompt offers Stay or Discard only; it does not
   apply changes implicitly.
 - Saving persists applied parameters through the configuration server.
@@ -1136,6 +1146,12 @@ Acceptance criteria:
 - Dashboard is the first page after login and is primarily diagnostic.
 - Dedicated pages exist for Runtime, Flight, Operations, Payload, Perception,
   Configuration, Flight data, Logs, and Map.
+- Every page has its own URL (`/` for the Dashboard, `/mission`, `/payload`,
+  `/perception`, `/configuration`, `/flight-data`, `/logs`, `/map`, `/flight`,
+  `/custom-operations`, `/runtime`): a reload or a deep link opens that page,
+  and the browser's back and forward buttons move between pages. An unknown
+  path opens the Dashboard. The frontend server answers every page path with
+  the app (history fallback, `frontend/nginx.conf`).
 - Global bottom status bar is visible on every page.
 - Global status bar shows compact runtime/PX4/control/config/flight data/health
   state.

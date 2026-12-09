@@ -84,11 +84,9 @@ export function FlightPage({
             onConfirm={() => void runCommand(FLIGHT_COMMANDS.missionActivate, { mode_key: "inspection_demo" })}
             disabledReason={flightDisabledReason(state, FLIGHT_COMMANDS.missionActivate, showSourceDisagreementReasons)}
           />
-          <PressAndHoldButton
-            label="Activate custom operation"
-            className="flight-control-custom-operation"
-            onConfirm={() => void runCommand(FLIGHT_COMMANDS.customOperationActivate)}
-            disabledReason={flightDisabledReason(state, FLIGHT_COMMANDS.customOperationActivate, showSourceDisagreementReasons)}
+          <CustomOperationActivateButton
+            state={state}
+            onActivate={() => void runCommand(FLIGHT_COMMANDS.customOperationActivate)}
           />
         </div>
       </section>
@@ -176,6 +174,49 @@ export function FlightPage({
       <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
     </div>
   );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const CUSTOM_OPERATION_ACTIVATE_COMMAND = FLIGHT_COMMANDS.customOperationActivate;
+
+// The one Custom Operation activation control, on the Flight page and in the
+// Custom operations window: press-and-hold, the runtime's activation command
+// (no parameters), and the same disabled reasons (the runtime's command
+// permissions, then the local fail-closed checks).
+export function CustomOperationActivateButton({
+  state,
+  onActivate,
+  showReason = false,
+}: {
+  state: RuntimeStoreState;
+  onActivate: () => void;
+  // Also spell out why activation is unavailable under the control.
+  showReason?: boolean;
+}) {
+  const showSourceDisagreementReasons = useSustainedSourceDisagreement(state, DISAGREEMENT_DISPLAY_DELAY_MS);
+  const disabledReason = customOperationActivationDisabledReason(state, showSourceDisagreementReasons);
+  const button = (
+    <PressAndHoldButton
+      label="Activate custom operation"
+      className="flight-control-custom-operation"
+      onConfirm={onActivate}
+      disabledReason={disabledReason}
+    />
+  );
+  if (!showReason) {
+    return button;
+  }
+  return (
+    <div className="custom-operation-activation">
+      {button}
+      {disabledReason ? <p className="control-reason">Activation unavailable: {disabledReason}</p> : null}
+    </div>
+  );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function customOperationActivationDisabledReason(state: RuntimeStoreState, showSourceDisagreementReasons = true): string | undefined {
+  return flightDisabledReason(state, FLIGHT_COMMANDS.customOperationActivate, showSourceDisagreementReasons);
 }
 
 // Shared by the global safety controls; a non-component export intentionally makes this a full-refresh boundary.

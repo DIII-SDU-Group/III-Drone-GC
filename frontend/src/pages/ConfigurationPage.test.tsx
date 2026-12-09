@@ -150,6 +150,79 @@ describe("ConfigurationPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("edits a float whose value is whole as a float (matching_line_max_dist to 3.0)", async () => {
+    const dispatchCommand = vi.fn().mockResolvedValue(accepted());
+    const withWholeFloat = state();
+    const manifest = withWholeFloat.domains.configuration!.latest!.manifest as ConfigurationManifest;
+    manifest.nodes![0].groups![0].parameters!.push(
+      {
+        node_id: "controller",
+        group_id: "gains",
+        name: "/perception/pl_mapper/matching_line_max_dist",
+        value_type: "float",
+        current_value: 2,
+        loaded_value: 2,
+        default_value: 2,
+        constraints: { minimum: 0.1 },
+        restart_required: "none",
+      },
+      {
+        node_id: "controller",
+        group_id: "gains",
+        name: "/control/weights",
+        value_type: "float_array",
+        current_value: [1, 2],
+        loaded_value: [1, 2],
+        default_value: [1, 2],
+        restart_required: "none",
+      },
+    );
+    render(<ConfigurationPage state={withWholeFloat} dispatchCommand={dispatchCommand} />);
+    const input = screen.getByLabelText("/perception/pl_mapper/matching_line_max_dist") as HTMLInputElement;
+    const row = input.closest("tr") as HTMLElement;
+
+    expect(input.value).toBe("2.0");
+    expect(input).toHaveAttribute("type", "number");
+    // Not whole steps from the 0.1 minimum: 3.0 is a valid value.
+    expect(input).toHaveAttribute("step", "any");
+    expect((screen.getByLabelText("/control/weights") as HTMLInputElement).value).toBe("1.0, 2.0");
+
+    fireEvent.change(input, { target: { value: "3.0" } });
+    expect(input.validity.valid).toBe(true);
+    expect(within(row).queryByText(/must be/)).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+
+    expect(dispatchCommand).toHaveBeenCalledWith("configuration.apply", {
+      edits: [{ node_id: "controller", name: "/perception/pl_mapper/matching_line_max_dist", value: 3 }],
+      expected_revision: 0,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("1 parameter edit applied");
+  });
+
+  it("refuses a decimal for an integer parameter", () => {
+    const withInteger = state();
+    const manifest = withInteger.domains.configuration!.latest!.manifest as ConfigurationManifest;
+    manifest.nodes![0].groups![0].parameters!.push({
+      node_id: "controller",
+      group_id: "gains",
+      name: "/control/window",
+      value_type: "integer",
+      current_value: 4,
+      loaded_value: 4,
+      default_value: 4,
+      restart_required: "none",
+    });
+    render(<ConfigurationPage state={withInteger} dispatchCommand={vi.fn()} />);
+    const input = screen.getByLabelText("/control/window");
+    const row = input.closest("tr") as HTMLElement;
+
+    expect(input).toHaveAttribute("step", "1");
+    fireEvent.change(input, { target: { value: "4.5" } });
+
+    expect(row.querySelector("p.control-reason")).toHaveTextContent("Value must be an integer.");
+    expect(within(row).getByRole("button", { name: "Apply" })).toBeDisabled();
+  });
+
   it("says which applied values wait for their node because the stack is stopped", async () => {
     const summary = "1 saved and taken when their node starts (no running node declares /control/gains/p)";
     const dispatchCommand = vi.fn().mockResolvedValue({ ...accepted(), message: summary });

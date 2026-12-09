@@ -11,6 +11,7 @@ import {
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import type { CommandResponse, ConfigurationManifest, ParameterDefinition, SnapshotSummary } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
+import { parseParameterValue, validationError, valueToInput } from "../format/parameterValue";
 
 type StagedEdit = {
   parameter: ParameterDefinition;
@@ -539,13 +540,17 @@ function parameterInput(
       </select>
     );
   }
+  // The schema type decides: a float takes any decimal even when its value
+  // is whole (an <input type=number> without a step only takes whole steps
+  // from its minimum).
   return (
     <input
       {...common}
       type={parameter.value_type === "integer" || parameter.value_type === "float" ? "number" : "text"}
+      inputMode={parameter.value_type === "integer" ? "numeric" : parameter.value_type === "float" ? "decimal" : undefined}
       min={parameter.constraints?.minimum ?? undefined}
       max={parameter.constraints?.maximum ?? undefined}
-      step={parameter.constraints?.step ?? (parameter.value_type === "integer" ? 1 : undefined)}
+      step={parameter.constraints?.step ?? (parameter.value_type === "integer" ? 1 : parameter.value_type === "float" ? "any" : undefined)}
     />
   );
 }
@@ -565,71 +570,6 @@ function parameterEditPayload(parameter: ParameterDefinition, valueText: string)
     name: parameter.name,
     value: parseParameterValue(parameter, valueText),
   };
-}
-
-function parseParameterValue(parameter: ParameterDefinition, valueText: string): unknown {
-  switch (parameter.value_type) {
-    case "bool":
-      return valueText === "true";
-    case "integer":
-      return Number.parseInt(valueText, 10);
-    case "float":
-      return Number(valueText);
-    case "integer_array":
-      return splitArray(valueText).map((value) => Number.parseInt(value, 10));
-    case "float_array":
-      return splitArray(valueText).map(Number);
-    case "string_array":
-      return splitArray(valueText);
-    case "string":
-    default:
-      return valueText;
-  }
-}
-
-function validationError(parameter: ParameterDefinition, valueText: string): string | null {
-  if (parameter.readonly) {
-    return "Parameter is read-only.";
-  }
-  const parsed = parseParameterValue(parameter, valueText);
-  if ((parameter.value_type === "integer" || parameter.value_type === "float") && typeof parsed === "number") {
-    if (!Number.isFinite(parsed)) {
-      return "Value must be numeric.";
-    }
-    if (parameter.value_type === "integer" && !Number.isInteger(parsed)) {
-      return "Value must be an integer.";
-    }
-    if (parameter.constraints?.minimum != null && parsed < parameter.constraints.minimum) {
-      return `Value must be at least ${parameter.constraints.minimum}.`;
-    }
-    if (parameter.constraints?.maximum != null && parsed > parameter.constraints.maximum) {
-      return `Value must be at most ${parameter.constraints.maximum}.`;
-    }
-  }
-  if (parameter.value_type.endsWith("_array") && Array.isArray(parsed) && parsed.some((value) => typeof value === "number" && !Number.isFinite(value))) {
-    return "Array contains an invalid number.";
-  }
-  if (parameter.constraints?.regex && typeof parsed === "string" && !new RegExp(parameter.constraints.regex).test(parsed)) {
-    return "Value does not match the required pattern.";
-  }
-  return null;
-}
-
-function valueToInput(value: unknown, valueType: ParameterDefinition["value_type"]): string {
-  if (Array.isArray(value)) {
-    return value.join(", ");
-  }
-  if (valueType === "bool") {
-    return value ? "true" : "false";
-  }
-  if (value === undefined || value === null) {
-    return "";
-  }
-  return String(value);
-}
-
-function splitArray(value: string): string[] {
-  return value.split(",").map((item) => item.trim()).filter(Boolean);
 }
 
 function parameterKey(parameter: ParameterDefinition): string {

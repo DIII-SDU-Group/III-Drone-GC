@@ -12,6 +12,7 @@ import {
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import type { CommandResponse } from "../generated/contracts";
 import { customOperationUnavailableReason, type RuntimeStoreState } from "../state";
+import { CUSTOM_OPERATION_ACTIVATE_COMMAND, CustomOperationActivateButton, flightDisabledReason } from "./FlightPage";
 
 type FieldDef = {
   key: string;
@@ -117,6 +118,7 @@ export function OperationsPage({
   const [readiness, setReadiness] = useState<Record<string, string>>({});
   const customOperationModeActive = isCustomOperationModeActive(state);
   const lastResult = lastOperationResult(state);
+  const activation = customOperationActivation(state);
   useFailureNotice(lastResult, (toast) => setToasts((current) => [...current, toast]));
   // Operations the runtime profile does not offer are listed, not offered.
   const availableDefs = operationDefs.filter((def) => !customOperationUnavailableReason(state, def.operation));
@@ -124,9 +126,9 @@ export function OperationsPage({
     .map((def) => customOperationUnavailableReason(state, def.operation))
     .filter((reason): reason is string => Boolean(reason));
 
-  async function runCommand(commandId: string, parameters: Record<string, unknown>) {
+  async function runCommand(commandId: string, parameters?: Record<string, unknown>) {
     try {
-      const response = await dispatchCommand(commandId, parameters);
+      const response = parameters ? await dispatchCommand(commandId, parameters) : await dispatchCommand(commandId);
       const result = commandResponseToResult(response);
       setToasts((current) => [...current, { ...result, autoDismissMs: response.accepted ? 2400 : undefined }]);
       return response;
@@ -152,6 +154,48 @@ export function OperationsPage({
 
   return (
     <div className="workflow-page operations-page">
+      <section className="workflow-section" aria-label="Custom Operation mode">
+        <div className="workflow-section__heading">
+          <h3>Custom Operation Mode</h3>
+          <span>{customOperationModeActive ? "selected" : "not selected"}</span>
+        </div>
+        <dl className="status-list">
+          <div>
+            <dt>CustomOperation mode</dt>
+            <dd>{customOperationModeActive ? "active" : "inactive"}</dd>
+          </div>
+          <div>
+            <dt>PX4 mode</dt>
+            <dd>{state.domains.vehicle?.nav_state ?? state.domains.vehicle?.flight_mode ?? "unknown"}</dd>
+          </div>
+          <div>
+            <dt>Control owner</dt>
+            <dd>{state.domains.control?.owner ?? "unknown"}</dd>
+          </div>
+          <div>
+            <dt>Activation</dt>
+            <dd>{activation.text}</dd>
+          </div>
+        </dl>
+        {activation.error ? <p className="control-reason" role="alert">{activation.error}</p> : null}
+        <div className="operation-actions custom-operation-mode-actions">
+          <CustomOperationActivateButton
+            state={state}
+            showReason
+            onActivate={() => void runCommand(CUSTOM_OPERATION_ACTIVATE_COMMAND)}
+          />
+          <UrgentActionButton
+            label="Hold (leave Custom Operation)"
+            onAction={() => void runCommand("px4.hold")}
+            disabledReason={flightDisabledReason(state, "px4.hold")}
+          />
+        </div>
+        <p className="control-hint">
+          The RC switch&apos;s Mission position starts III Mission, not Custom Operation: activate it here or on the
+          Flight page, in flight. There is no separate deactivate command: Hold, or the pilot&apos;s mode switch, leaves it.
+        </p>
+      </section>
+
       <section className="workflow-section">
         <h3>Active Operation</h3>
         <dl className="status-list">
@@ -166,10 +210,6 @@ export function OperationsPage({
           <div>
             <dt>Status</dt>
             <dd>{state.domains.operation?.status ?? "idle"}</dd>
-          </div>
-          <div>
-            <dt>CustomOperation mode</dt>
-            <dd>{customOperationModeActive ? "active" : "inactive"}</dd>
           </div>
           <div>
             <dt>Last result</dt>
@@ -377,6 +417,43 @@ function isCustomOperationModeActive(state: RuntimeStoreState): boolean {
   }
   const latest = operation.latest ?? {};
   return latest.control_owner === "custom_operation" || latest.operation_state_label === "custom_operation_idle";
+}
+
+type ActivationState = { text: string; error?: string };
+
+// The Custom Operation activation as the runtime reports it: its control
+// transition (activating, confirmed, timed out, rejected), or the refusal of
+// the newest activation command.
+function customOperationActivation(state: RuntimeStoreState): ActivationState {
+  const transition = state.domains.control?.latest?.transition;
+  if (isRecord(transition) && transition.target === "custom_operation") {
+    const status = String(transition.status ?? "unknown");
+    const message = typeof transition.message === "string" && transition.message ? transition.message : undefined;
+    if (status === "transitioning") return { text: "activating, waiting for PX4 to confirm the mode" };
+    if (status === "active") return { text: message ?? "Custom Operation mode confirmed" };
+    if (status === "timed_out" || status === "rejected") {
+      return {
+        text: status === "timed_out" ? "timed out" : "rejected",
+        error: `Custom Operation activation ${status === "timed_out" ? "timed out" : "was rejected"}: ${message ?? "no reason given"}`,
+      };
+    }
+    return { text: message ? `${status}: ${message}` : status };
+  }
+  const result = [...state.command_results].reverse().find((item) => item.command_id === CUSTOM_OPERATION_ACTIVATE_COMMAND);
+  if (result && ["failed", "rejected", "cancelled"].includes(result.status)) {
+    return {
+      text: result.status,
+      error: `Custom Operation activation ${result.status}: ${result.rejection?.message ?? "no reason given"}`,
+    };
+  }
+  if (result && ["accepted", "running"].includes(result.status)) {
+    return { text: "requested" };
+  }
+  return { text: "none" };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isOperationActive(state: RuntimeStoreState): boolean {

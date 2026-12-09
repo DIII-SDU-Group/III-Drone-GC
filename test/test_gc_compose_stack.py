@@ -64,6 +64,21 @@ def test_gc_release_images_pin_exact_base_images_and_proxy_dependencies():
     assert all(not any(token in line for token in (">", "<", "~")) for line in pins)
 
 
+def test_gc_frontend_server_answers_every_page_path_with_the_app():
+    # Every operator page has its own URL; a reload or deep link to one must
+    # get the app (history fallback), while a missing built asset stays a 404.
+    frontend = (PACKAGE_ROOT / "frontend" / "Dockerfile").read_text(encoding="utf-8")
+    nginx = (PACKAGE_ROOT / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+
+    assert (
+        "COPY src/III-Drone-GC/frontend/nginx.conf /etc/nginx/conf.d/default.conf"
+        in frontend
+    )
+    assert "root /usr/share/nginx/html;" in nginx
+    assert "try_files $uri /index.html;" in nginx
+    assert "try_files $uri =404;" in nginx
+
+
 def _normalized_doc(name):
     return " ".join((PACKAGE_ROOT / "docs" / name).read_text(encoding="utf-8").split())
 

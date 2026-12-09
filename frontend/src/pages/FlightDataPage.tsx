@@ -42,7 +42,7 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
       <section className="workflow-section">
         <h3>PX4 Logs</h3>
         <p className="control-hint">
-          At each cut the system daemon lists PX4&apos;s logs and notes each flight&apos;s logs as on PX4; they stay on PX4&apos;s SD card until pulled. Download them with <code>iii flight-data pull --latest</code> (the newest flown flight) or <code>iii flight-data pull --all</code> (every flight); the GUI does not start downloads. While a download runs, III&apos;s PX4 arming check refuses arming.
+          At each cut the system daemon lists PX4&apos;s logs and notes each flight&apos;s logs as on PX4; they stay on PX4&apos;s SD card until pulled. Download them with <code>iii flight-data pull --latest</code> (the newest flown flight) or <code>iii flight-data pull --all</code> (every flight); the GUI does not start downloads. While a download runs, III&apos;s arming authority has PX4 deny arming (RC and QGroundControl too).
         </p>
         <Px4LogStatus flightData={flightData} />
       </section>
@@ -136,7 +136,7 @@ export function Px4LogDownloadBanner({ flightData }: { flightData: FlightDataDom
         <strong>PX4 log download in progress: arming is refused</strong>
         <p>
           {detail || "a PX4 log"}
-          {request?.state === "running" && request.total ? ` (log ${Math.min(request.done ?? 0, request.total) + 1} of ${request.total})` : ""}. III&apos;s PX4 arming check refuses arming until it ends (QGroundControl may only show a generic arming check failure). Boot, start, restart, shutdown, deploys, a mission start and a PX4 parameter baseline are refused meanwhile.
+          {request?.state === "running" && request.total ? ` (log ${Math.min(request.done ?? 0, request.total) + 1} of ${request.total})` : ""}. III&apos;s arming authority has PX4 deny arming until it ends (QGroundControl may only show a generic arming check failure). Restart, shutdown, deploys, a mission start and a PX4 parameter baseline are refused meanwhile.
         </p>
         {log.progress != null ? <progress max={1} value={log.progress} aria-label="PX4 log download progress" /> : null}
       </div>

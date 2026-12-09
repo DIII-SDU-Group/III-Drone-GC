@@ -166,7 +166,7 @@ describe("FlightDataPage", () => {
     const banner = screen.getByRole("alert", { name: "PX4 log download in progress" });
     expect(banner).toHaveTextContent("PX4 log download in progress: arming is refused");
     expect(banner).toHaveTextContent("2026-12-02_14-03-01Z.ulg, 40 % of 15.3 MiB, about 42 s left (log 2 of 2)");
-    expect(banner).toHaveTextContent("III's PX4 arming check refuses arming until it ends");
+    expect(banner).toHaveTextContent("III's arming authority has PX4 deny arming until it ends");
     expect(within(banner).getByRole("progressbar", { name: "PX4 log download progress" })).toHaveAttribute("value", "0.4");
     expect(value("State")).toBe("downloading (arming refused)");
     expect(value("On PX4")).toBe("3 logs (45.8 MiB)");

@@ -44,9 +44,9 @@ export function px4LogDownloadDetail(log: FlightDataPx4Log | null | undefined): 
   return parts.join(", ");
 }
 
-// While a PX4 log downloads (`iii flight-data pull`), III's PX4 arming check
-// refuses arming and boot, start, restart, shutdown, deploys, a mission start
-// and a PX4 parameter baseline are refused.
+// While a PX4 log downloads (`iii flight-data pull`), III's arming authority
+// has PX4 deny arming and restart, shutdown, deploys, a mission start and a
+// PX4 parameter baseline are refused.
 export function px4LogBlocking(flightData: FlightDataDomainState | undefined): boolean {
   return flightData?.px4_log?.blocking === true;
 }

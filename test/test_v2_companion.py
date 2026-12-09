@@ -123,8 +123,6 @@ SYNC_COMMAND = [
     "host",
     "clock",
     "sync",
-    "--profile",
-    "real",
     "--host",
     "iii.local",
     "--confirm",
@@ -212,7 +210,8 @@ def test_clock_syncs_an_unsettled_opti_track_aircraft_and_skips_a_settled_one(tm
     assert companion.run_once()["outcome"] == "settled"
     assert companion.run_once()["outcome"] == "waiting"
     assert companion.run_once()["outcome"] == "settled"
-    assert calls == [[*SYNC_COMMAND[:5], "opti_track", *SYNC_COMMAND[6:]]]
+    # The CLI reads the aircraft's profile itself: the command is the same.
+    assert calls == [SYNC_COMMAND]
 
 
 def test_clock_reports_a_cli_without_the_sync_command(tmp_path):

@@ -7,8 +7,12 @@ is synchronized with a small residual offset (it reports this on
 ground control asks the III CLI, once per appearance, to bring the aircraft
 clock into sync:
 
-    iii host clock sync --profile <real|opti_track> --host iii.local \
-        --confirm --non-interactive --json
+    iii host clock sync --host iii.local --confirm --non-interactive --json
+
+The aircraft is the one this companion observes at ``iii.local`` (named
+explicitly, never the ground computer's stored host); the CLI reads its
+profile from the aircraft's Runtime API, which reports the profile
+provisioned on it, and settles only real and opti_track aircraft.
 
 The command runs on the ground computer, exits 0 once the aircraft reports a
 settled clock and non-zero otherwise, and must refuse while the aircraft is
@@ -26,6 +30,11 @@ CLOCK_SYNC_TIMEOUT_SECONDS = 45
 
 
 def aircraft_clock_sync_command(profile: str, *, host: str = AIRCRAFT_HOST) -> list[str]:
+    """The sync command for an aircraft observed with ``profile``.
+
+    The profile only decides whether a sync applies; the CLI takes it from the
+    aircraft itself (the profile provisioned on it).
+    """
     if profile not in AIRCRAFT_CLOCK_PROFILES:
         raise ValueError(f"aircraft clock synchronization does not apply to profile {profile!r}")
     return [
@@ -33,8 +42,6 @@ def aircraft_clock_sync_command(profile: str, *, host: str = AIRCRAFT_HOST) -> l
         "host",
         "clock",
         "sync",
-        "--profile",
-        profile,
         "--host",
         host,
         "--confirm",

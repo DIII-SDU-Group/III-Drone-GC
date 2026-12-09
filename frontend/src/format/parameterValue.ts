@@ -18,6 +18,8 @@ export function parseParameterValue(parameter: Pick<ParameterDefinition, "value_
       return splitArray(valueText).map(parseInteger);
     case "float_array":
       return splitArray(valueText).map(parseFloatText);
+    case "bool_array":
+      return splitArray(valueText).map(parseBoolText);
     case "string_array":
       return splitArray(valueText);
     case "string":
@@ -31,6 +33,12 @@ export function parseParameterValue(parameter: Pick<ParameterDefinition, "value_
 function parseInteger(text: string): number {
   const trimmed = text.trim();
   return /^[+-]?\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+}
+
+// "true" or "false" (any case); anything else is null, never a guess.
+function parseBoolText(text: string): boolean | null {
+  const lowered = text.trim().toLowerCase();
+  return lowered === "true" ? true : lowered === "false" ? false : null;
 }
 
 // Any finite decimal ("3", "3.0", "2.5e-3"); an empty field is NaN, not 0.
@@ -57,6 +65,9 @@ export function validationError(parameter: ParameterDefinition, valueText: strin
   }
   if (parameter.value_type.endsWith("_array") && Array.isArray(parsed) && parsed.some((value) => typeof value === "number" && !Number.isFinite(value))) {
     return parameter.value_type === "integer_array" ? "Array must contain only integers." : "Array contains an invalid number.";
+  }
+  if (parameter.value_type === "bool_array" && Array.isArray(parsed) && parsed.some((value) => value === null)) {
+    return "Array must contain only true or false.";
   }
   if (parameter.constraints?.regex && typeof parsed === "string" && !new RegExp(parameter.constraints.regex).test(parsed)) {
     return "Value does not match the required pattern.";

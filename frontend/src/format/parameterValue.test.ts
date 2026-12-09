@@ -65,6 +65,22 @@ describe("parameter values by schema type", () => {
     expect(validationError(integers, "4, 5.5")).toBe("Array must contain only integers.");
   });
 
+  it("types a bool array as booleans", () => {
+    const flags = parameter("bool_array", { current_value: [true, false] });
+
+    expect(valueToInput(flags.current_value, "bool_array")).toBe("true, false");
+    expect(parseParameterValue(flags, "true, FALSE , True")).toEqual([true, false, true]);
+    expect(validationError(flags, "true, false")).toBeNull();
+    for (const text of ["true, yes", "1, 0", "true, "]) {
+      const error = validationError(flags, text);
+      if (text === "true, ") {
+        expect(error, text).toBeNull();
+      } else {
+        expect(error, text).toBe("Array must contain only true or false.");
+      }
+    }
+  });
+
   it("leaves strings, string arrays and booleans as they are", () => {
     expect(valueToInput("map", "string")).toBe("map");
     expect(valueToInput(["a", "b"], "string_array")).toBe("a, b");

@@ -663,7 +663,7 @@ export interface ParameterNode {
   groups?: Array<ParameterGroup>;
 }
 
-export type ParameterValueType = "bool" | "integer" | "float" | "string" | "string_array" | "integer_array" | "float_array";
+export type ParameterValueType = "bool" | "integer" | "float" | "string" | "string_array" | "integer_array" | "float_array" | "bool_array";
 
 export interface PayloadDomainState {
   source_label?: string | null;

@@ -199,6 +199,40 @@ describe("ConfigurationPage", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("1 parameter edit applied");
   });
 
+  it("edits a bool array as booleans", async () => {
+    const dispatchCommand = vi.fn().mockResolvedValue(accepted());
+    const withFlags = state();
+    const manifest = withFlags.domains.configuration!.latest!.manifest as ConfigurationManifest;
+    manifest.nodes![0].groups![0].parameters!.push({
+      node_id: "controller",
+      group_id: "gains",
+      name: "/control/axis_enabled",
+      value_type: "bool_array",
+      current_value: [true, false, true],
+      loaded_value: [true, false, true],
+      default_value: [true, false, true],
+      restart_required: "none",
+    });
+    render(<ConfigurationPage state={withFlags} dispatchCommand={dispatchCommand} />);
+    const input = screen.getByLabelText("/control/axis_enabled") as HTMLInputElement;
+    const row = input.closest("tr") as HTMLElement;
+
+    expect(input.value).toBe("true, false, true");
+    expect(within(row).getByText("bool_array")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "true, yes" } });
+    expect(row.querySelector("p.control-reason")).toHaveTextContent("Array must contain only true or false.");
+    expect(within(row).getByRole("button", { name: "Apply" })).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: "false, False, TRUE" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+
+    expect(dispatchCommand).toHaveBeenCalledWith("configuration.apply", {
+      edits: [{ node_id: "controller", name: "/control/axis_enabled", value: [false, false, true] }],
+      expected_revision: 0,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("1 parameter edit applied");
+  });
+
   it("refuses a decimal for an integer parameter", () => {
     const withInteger = state();
     const manifest = withInteger.domains.configuration!.latest!.manifest as ConfigurationManifest;

@@ -12,14 +12,20 @@ const CALIBRATION_COMMANDS = {
 // The OptiTrack body-alignment calibration (opti_track profile): the operator
 // starts it, moves the aircraft by hand while the pose relay fits the
 // rotation between the rigid body and the flight controller, and is told by
-// a tone and a notice when it is done.
+// a tone and a notice when it is done. The runtime saves the result to the
+// aircraft's calibration file; the relay forwards nothing to PX4 without a
+// calibration from that file, so the panel also shows the file's calibration
+// and whether the relay forwards.
 export function BodyAlignmentCalibration({
   calibration,
+  forwarding,
   commandsDisabledReason,
   runCommand,
   notify,
 }: {
   calibration: OptiTrackCalibrationState;
+  // The relay forwards fresh poses to PX4 now (ExternalVisionState.relay_forwarding).
+  forwarding?: boolean | null;
   commandsDisabledReason?: string;
   runCommand: (commandId: string) => void;
   notify: (toast: ToastMessage) => void;
@@ -38,6 +44,12 @@ export function BodyAlignmentCalibration({
         <h3>Body Alignment Calibration</h3>
         <span>{stateLabel(calibration)}</span>
       </div>
+      <p
+        className={calibration.calibrated === false ? "control-reason" : "body-alignment__relay"}
+        aria-label="Pose relay forwarding"
+      >
+        {relayText(calibration, forwarding)}
+      </p>
       <p className="body-alignment__instruction">
         Start, then move the aircraft by hand in the cage: turn it, tilt it nose up and down, and roll it left and
         right, keeping the markers visible. It finishes with a tone when the fit is good enough.
@@ -102,7 +114,7 @@ function useCompletionFeedback(calibration: OptiTrackCalibrationState, notify: (
           calibration.result_roll_deg,
           calibration.result_pitch_deg,
           calibration.result_yaw_deg,
-        )} applied.`,
+        )} found; it is used once saved to the calibration file.`,
         autoDismissMs: 8000,
       });
     } else if (calibration.state === "failed") {
@@ -134,13 +146,36 @@ function stateLabel(calibration: OptiTrackCalibrationState): string {
   }
 }
 
+// "forwarding" or "not calibrated": the relay forwards poses only with a calibration.
+function relayText(calibration: OptiTrackCalibrationState, forwarding?: boolean | null): string {
+  if (calibration.calibrated === false) {
+    return `Not calibrated: the relay forwards nothing to PX4. ${calibration.calibration_message ?? ""}`.trim();
+  }
+  if (calibration.calibrated !== true) return "Relay calibration unknown.";
+  if (forwarding === true) return "Forwarding to PX4.";
+  if (forwarding === false) return "Calibrated; not forwarding (no fresh OptiTrack pose).";
+  return "Calibrated.";
+}
+
 function calibrationRows(calibration: OptiTrackCalibrationState): { label: string; value: string }[] {
   const rows = [
     {
-      label: "Applied alignment",
-      value: alignmentText(calibration.applied_roll_deg, calibration.applied_pitch_deg, calibration.applied_yaw_deg),
+      label: "Calibration in use",
+      value:
+        calibration.calibrated === true
+          ? alignmentText(calibration.applied_roll_deg, calibration.applied_pitch_deg, calibration.applied_yaw_deg)
+          : "none",
     },
   ];
+  if (calibration.calibrated === true) {
+    rows.push({ label: "Calibrated", value: calibratedText(calibration) });
+  }
+  if (calibration.calibration_file) {
+    rows.push({ label: "Calibration file", value: calibration.calibration_file });
+  }
+  if (typeof calibration.rigid_body_id === "number") {
+    rows.push({ label: "Rigid body", value: String(calibration.rigid_body_id) });
+  }
   if (calibration.state === "succeeded") {
     rows.push({
       label: "Result",
@@ -167,6 +202,11 @@ function calibrationRows(calibration: OptiTrackCalibrationState): { label: strin
     );
   }
   return rows;
+}
+
+function calibratedText(calibration: OptiTrackCalibrationState): string {
+  const source = calibration.calibration_source ?? "unknown source";
+  return `${calibration.calibrated_at ?? "unknown time"} (${source})`;
 }
 
 function savedText(calibration: OptiTrackCalibrationState): string {

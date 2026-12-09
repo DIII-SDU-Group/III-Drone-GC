@@ -29,6 +29,11 @@ const collecting: OptiTrackCalibrationState = {
   applied_roll_deg: 0,
   applied_pitch_deg: 0,
   applied_yaw_deg: 0,
+  rigid_body_id: 10,
+  calibration_file: "/home/iii/.config/iii_drone/opti_track/calibration.yaml",
+  calibrated: true,
+  calibrated_at: "2026-12-07T10:11:12+00:00",
+  calibration_source: "legacy-import",
   freshness: "fresh",
 };
 
@@ -43,8 +48,12 @@ const succeeded: OptiTrackCalibrationState = {
   applied_roll_deg: 0.5,
   applied_pitch_deg: -0.3,
   applied_yaw_deg: 89.6,
+  calibration_source: "calibration",
+  calibrated_at: "2026-12-09T12:00:00+00:00",
   persisted: true,
-  persist_message: "saved to the opti_track parameters; the relay reads it on its next start",
+  persist_message:
+    "saved to /home/iii/.config/iii_drone/opti_track/calibration.yaml; the relay is forwarding with roll 0.50, " +
+    "pitch -0.30, yaw 89.60 deg",
 };
 
 function panel(calibration: OptiTrackCalibrationState, overrides: Partial<Parameters<typeof BodyAlignmentCalibration>[0]> = {}) {
@@ -111,7 +120,35 @@ describe("BodyAlignmentCalibration", () => {
     expect(vi.mocked(props.notify).mock.calls[0][0].message).toContain("yaw 89.6°");
     const region = screen.getByRole("region", { name: "Body alignment calibration" });
     expect(region).toHaveTextContent("complete");
-    expect(region).toHaveTextContent("saved to the opti_track parameters");
+    expect(region).toHaveTextContent("saved to /home/iii/.config/iii_drone/opti_track/calibration.yaml");
+  });
+
+  it("shows the file's calibration and whether the relay forwards", () => {
+    const forwarding = panel(succeeded, { forwarding: true });
+    const region = screen.getByRole("region", { name: "Body alignment calibration" });
+    expect(screen.getByLabelText("Pose relay forwarding")).toHaveTextContent("Forwarding to PX4.");
+    expect(region).toHaveTextContent("Calibration in use");
+    expect(region).toHaveTextContent("roll 0.5°, pitch -0.3°, yaw 89.6°");
+    expect(region).toHaveTextContent("2026-12-09T12:00:00+00:00 (calibration)");
+    expect(region).toHaveTextContent("/home/iii/.config/iii_drone/opti_track/calibration.yaml");
+    forwarding.view.unmount();
+
+    const stale = panel(succeeded, { forwarding: false });
+    expect(screen.getByLabelText("Pose relay forwarding")).toHaveTextContent(
+      "Calibrated; not forwarding (no fresh OptiTrack pose).",
+    );
+    stale.view.unmount();
+
+    panel({
+      state: "idle",
+      calibrated: false,
+      calibration_message: "no calibration file at /home/iii/.config/iii_drone/opti_track/calibration.yaml",
+      calibration_file: "/home/iii/.config/iii_drone/opti_track/calibration.yaml",
+    });
+    expect(screen.getByLabelText("Pose relay forwarding")).toHaveTextContent(
+      "Not calibrated: the relay forwards nothing to PX4. no calibration file at",
+    );
+    expect(screen.getByText("Calibration in use").parentElement).toHaveTextContent(/^Calibration in use\s*none$/);
   });
 
   it("plays the failure tone when the running session fails", () => {

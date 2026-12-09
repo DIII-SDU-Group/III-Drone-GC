@@ -128,6 +128,7 @@ export function FlightPage({
       {runtimeProfile(state) === "opti_track" && state.domains.vehicle?.external_vision?.calibration ? (
         <BodyAlignmentCalibration
           calibration={state.domains.vehicle.external_vision.calibration}
+          forwarding={state.domains.vehicle.external_vision.relay_forwarding}
           commandsDisabledReason={state.connection.commands_disabled_reason ?? undefined}
           runCommand={(commandId) => void runCommand(commandId)}
           notify={(toast) => setToasts((current) => [...current, toast])}

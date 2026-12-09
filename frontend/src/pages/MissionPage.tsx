@@ -154,7 +154,9 @@ export function MissionPage({
         setToasts((current) => [...current, commandResponseToResult(response)]);
         return;
       }
-      setCatalogMessage("Selection accepted. Active catalog remains the current mission status until the runtime reports it.");
+      setCatalogMessage(parameters.default === true
+        ? "Reset accepted. The aircraft runs the profile default and keeps no selection; the header shows it once the runtime reports it."
+        : "Selection accepted. The aircraft stores it and keeps it across restarts; the header shows it once the runtime reports it.");
       setToasts((current) => [...current, { ...commandResponseToResult(response), autoDismissMs: 2400 }]);
     } catch (error) {
       const result = errorToResult("mission.catalog.select", error);
@@ -279,7 +281,10 @@ export function MissionPage({
           <div><dt>Active catalog</dt><dd>{spec?.catalog_id ?? mission?.active_spec_id ?? "unknown"}</dd></div>
           <div><dt>Profile default</dt><dd>{spec?.default_catalog_id ?? "unknown"}</dd></div>
           <div><dt>Runtime profile</dt><dd>{selectionProfile}</dd></div>
+          <div><dt>Selection</dt><dd>{selectionSourceLabel(spec?.selection_source, spec?.selection_persisted)}</dd></div>
         </dl>
+        {spec?.selection_note ? <p className={spec.selection_source === "fallback" || spec.selection_persisted === false ? "control-reason" : "control-hint"}>{spec.selection_note}</p> : null}
+        {spec?.last_selection_refusal ? <p className="control-reason" role="alert">Last refused selection: {spec.last_selection_refusal}</p> : null}
         {spec?.load_error ? <p className="control-reason">{spec.load_error}</p> : null}
         {spec?.experimental || spec?.classification === "experimental" ? <p className="control-reason">{spec.experimental_warning ?? "EXPERIMENTAL mission selected for this runtime session."}</p> : null}
         <div className="inline-actions">
@@ -311,7 +316,7 @@ export function MissionPage({
             onConfirm={() => void selectMissionCatalog({ catalog_id: pendingCatalogId })}
           />
           <PressAndHoldButton
-            label="Restore profile default"
+            label="Reset to default"
             disabledReason={catalogMutationReason}
             onConfirm={() => void selectMissionCatalog({ default: true })}
           />
@@ -495,6 +500,11 @@ function missionCatalogMutationDisabledReason(state: RuntimeStoreState, profile:
   const operation = state.domains.operation;
   if (operation?.freshness !== "fresh") return "Custom-operation status is stale or unavailable.";
   if (operation.latest?.operation_active === true || Boolean(operation.active_operation_id)) return "A custom operation is active.";
+  // The mission executor refuses a selection on every profile while PX4
+  // reports the vehicle armed or in the air.
+  const reported = state.domains.vehicle;
+  if (reported?.freshness === "fresh" && reported.armed === true) return "Vehicle is armed: a mission is never selected under an armed aircraft.";
+  if (reported?.freshness === "fresh" && reported.in_air === true) return "Vehicle is in the air: a mission is never selected under a flying aircraft.";
   if (profile.toLowerCase() === "sim") return undefined;
   const vehicle = state.domains.vehicle;
   if (vehicle?.freshness !== "fresh") return "PX4 vehicle state is stale or unavailable.";
@@ -504,6 +514,15 @@ function missionCatalogMutationDisabledReason(state: RuntimeStoreState, profile:
   const navState = (vehicle.nav_state ?? "").toLowerCase();
   if (!new Set(["manual", "position", "hold"]).has(navState)) return `PX4 navigation state is not maintenance-safe: ${navState || "unknown"}.`;
   return undefined;
+}
+function selectionSourceLabel(source: string | undefined, persisted: boolean | null | undefined): string {
+  const label = {
+    default: "profile default (nothing stored on the aircraft)",
+    selected: "operator selection, stored on the aircraft",
+    restored: "restored on the aircraft after a restart",
+    fallback: "profile default: the stored selection was not restored",
+  }[source ?? ""] ?? "unknown";
+  return persisted === false ? `${label}; NOT stored: lost at the next restart` : label;
 }
 function readMissionCatalog(result: Record<string, unknown> | null | undefined, fallbackProfile: string): { profile: string; entries: MissionCatalogEntry[] } {
   const catalog = result?.catalog;

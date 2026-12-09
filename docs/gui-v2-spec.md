@@ -1153,6 +1153,17 @@ Acceptance criteria:
   path opens the Dashboard. The frontend server answers every page path with
   the app (history fallback, `frontend/nginx.conf`).
 - Global bottom status bar is visible on every page.
+- A mission header under the page title is visible on every page: the selected
+  mission as the drone reports it (profile default, operator selection stored
+  on the aircraft, restored after a restart, or a fallback to the default with
+  the reason; a warning when a selection is not stored), the mission status
+  (idle, running with its mode, ended with its tree's outcome or the PX4
+  takeover that ended it, degraded, or unknown when the status is stale) and
+  the last refused selection (an alert) or why a start would be refused now.
+  The GUI never stores a selection: the mission executor persists it on the
+  vehicle; the Mission page's **Reset to default** clears it
+  (`mission.catalog.select` with `default: true`), and selection is disabled
+  while the aircraft reports armed or in the air on every profile.
 - Global status bar shows compact runtime/PX4/control/config/flight data/health
   state.
 - Global status bar exposes one-click Hold when command transport is available.

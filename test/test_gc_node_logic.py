@@ -75,7 +75,6 @@ for name in [
     "GripperCommand",
     "PLMapperCommand",
     "UpdatePowerlineOverview",
-    "SelectMissionCatalogEntry",
     "GetParameterYaml",
     "GetDeclaredParameters",
     "SaveParameters",
@@ -365,3 +364,10 @@ def test_pl_mapper_command_response_callback_marks_success_and_failure():
     node.action_status = "Idle"
     node.pl_mapper_command_response_callback(_FakeFuture(_Message(pl_mapper_ack=0)))
     assert node.get_action_status() == ("None", "Failed")
+
+
+def test_the_legacy_node_never_selects_a_mission_through_the_raw_executor_service():
+    """Mission selection goes through the Runtime API and its gates (D3)."""
+    node_source = (PACKAGE_ROOT / "iii_drone_gc" / "gc_node.py").read_text(encoding="utf-8")
+    assert "select_mission_catalog_entry" not in node_source
+    assert "SelectMissionCatalogEntry" not in node_source

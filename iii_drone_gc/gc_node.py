@@ -41,7 +41,7 @@ from iii_drone_interfaces.msg import (
     
 )
 from iii_drone_interfaces.srv import GripperCommand
-from iii_drone_interfaces.srv import PLMapperCommand, SelectMissionCatalogEntry, UpdatePowerlineOverview
+from iii_drone_interfaces.srv import PLMapperCommand, UpdatePowerlineOverview
 from iii_drone_interfaces.srv import GetParameterYaml, GetDeclaredParameters, SaveParameters, GetParameterFiles, LoadParameters, SetParameterFromGC, GetCurrentParameterFile
 
 ###############################################################################
@@ -169,10 +169,9 @@ class IIIGCNode(Node):
         self.pl_mapper_command_srv_client = self.create_client(PLMapperCommand, "/perception/pl_mapper/pl_mapper_command")
 
         self.update_powerline_overview_srv_client = self.create_client(UpdatePowerlineOverview, "/mission/powerline_overview_provider/update_powerline_overview")
-        self.select_mission_catalog_entry_srv_client = self.create_client(
-            SelectMissionCatalogEntry,
-            "/mission/mission_executor/select_mission_catalog_entry",
-        )
+        # Mission selection is not offered here: it goes through the Runtime
+        # API (mission.catalog.select) and its gates, never the raw executor
+        # service (docs/arming-hold-audit-2026-12-09.md, D3).
         self.operations_client = OperationsClient(self) if OperationsClient is not None else None
 
         self.get_parameter_yaml_srv_client = self.create_client(GetParameterYaml, "/configuration/configuration_server/get_parameter_yaml")
@@ -982,37 +981,6 @@ class IIIGCNode(Node):
         else:
             if self.action_status_lock_.acquire(blocking=True):
                 self.action_status = "Failed"
-                self.action_status_lock_.release()
-
-    def send_select_mission_catalog_entry_command(self, catalog_id: str = "", use_default: bool = False):
-        if self.action_status_lock_.acquire(blocking=True):
-            self.current_action = "SelectMissionCatalogEntry"
-            self.action_status = "Waiting for reply"
-            self.action_status_lock_.release()
-
-        if not self.select_mission_catalog_entry_srv_client.wait_for_service(timeout_sec=5.0):
-            if self.action_status_lock_.acquire(blocking=True):
-                self.action_status = "Cancelled"
-                self.action_status_lock_.release()
-            return
-
-        request = SelectMissionCatalogEntry.Request()
-        request.catalog_id = catalog_id
-        request.use_default = use_default
-
-        future = self.select_mission_catalog_entry_srv_client.call_async(request)
-        future.add_done_callback(self.select_mission_catalog_entry_response_callback)
-
-    def select_mission_catalog_entry_response_callback(self, future: rclpy.Future):
-        response: SelectMissionCatalogEntry.Response = future.result()
-
-        if response.success:
-            if self.action_status_lock_.acquire(blocking=True):
-                self.action_status = "Success"
-                self.action_status_lock_.release()
-        else:
-            if self.action_status_lock_.acquire(blocking=True):
-                self.action_status = f"Failed: {response.message}"
                 self.action_status_lock_.release()
 
     def get_parameter_yaml(self) -> str:

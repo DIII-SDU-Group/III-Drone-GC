@@ -514,6 +514,11 @@ export interface MissionSpecificationIdentity {
   experimental_warning?: string | null;
   catalog_ready?: boolean;
   load_error?: string | null;
+  selection_source?: "default" | "selected" | "restored" | "fallback" | "unknown";
+  selection_note?: string | null;
+  selection_persisted?: boolean | null;
+  last_selection_refusal?: string | null;
+  last_selection_refusal_at?: string | null;
 }
 
 export interface OperationDomainState {

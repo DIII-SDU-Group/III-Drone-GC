@@ -5,6 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeStoreState } from "../state";
 import { MissionPage } from "./MissionPage";
 
+// Disarmed and landed: the mission executor refuses a selection on every
+// profile while PX4 reports the vehicle armed or in the air.
+function landedState(): RuntimeStoreState {
+  const state = readyState();
+  state.domains.vehicle = { ...state.domains.vehicle!, armed: false, in_air: false };
+  return state;
+}
+
 function readyState(): RuntimeStoreState {
   return {
     generated_at: "2026-08-12T16:00:00Z",
@@ -407,7 +415,7 @@ describe("MissionPage", () => {
       })
       .mockResolvedValueOnce({ request_id: "catalog-select-1", command_id: "mission.catalog.select", accepted: true, result: {} })
       .mockResolvedValueOnce({ request_id: "catalog-select-2", command_id: "mission.catalog.select", accepted: true, result: {} });
-    render(<MissionPage state={readyState()} dispatchCommand={dispatchCommand} />);
+    render(<MissionPage state={landedState()} dispatchCommand={dispatchCommand} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh missions" }));
     await act(async () => Promise.resolve());
@@ -417,10 +425,10 @@ describe("MissionPage", () => {
     act(() => vi.advanceTimersByTime(1500));
     await act(async () => Promise.resolve());
     expect(dispatchCommand).toHaveBeenNthCalledWith(2, "mission.catalog.select", { catalog_id: "inspection-development" });
-    expect(screen.getByText("Selection accepted. Active catalog remains the current mission status until the runtime reports it.")).toBeInTheDocument();
+    expect(screen.getByText("Selection accepted. The aircraft stores it and keeps it across restarts; the header shows it once the runtime reports it.")).toBeInTheDocument();
     expect(screen.getAllByText("inspection-production", { selector: "dd" }).length).toBeGreaterThan(0);
 
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Restore profile default" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Reset to default" }));
     act(() => vi.advanceTimersByTime(1500));
     await act(async () => Promise.resolve());
     expect(dispatchCommand).toHaveBeenNthCalledWith(3, "mission.catalog.select", { default: true });
@@ -466,7 +474,7 @@ describe("MissionPage", () => {
         accepted: false,
         message: "mission selection is not maintenance-safe: vehicle is not confirmed disarmed",
       });
-    render(<MissionPage state={readyState()} dispatchCommand={dispatchCommand} />);
+    render(<MissionPage state={landedState()} dispatchCommand={dispatchCommand} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh missions" }));
     await act(async () => Promise.resolve());
@@ -502,8 +510,8 @@ describe("MissionPage", () => {
     await act(async () => Promise.resolve());
 
     expect(screen.getByRole("button", { name: "Apply selected mission" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Restore profile default" })).toBeDisabled();
-    expect(screen.getAllByText("Vehicle is not confirmed disarmed.").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Reset to default" })).toBeDisabled();
+    expect(screen.getAllByText("Vehicle is armed: a mission is never selected under an armed aircraft.").length).toBeGreaterThan(0);
 
     hil.unmount();
     const simDispatch = vi.fn().mockResolvedValue({
@@ -516,13 +524,45 @@ describe("MissionPage", () => {
         },
       },
     });
-    render(<MissionPage state={readyState()} dispatchCommand={simDispatch} />);
+    render(<MissionPage state={landedState()} dispatchCommand={simDispatch} />);
     fireEvent.click(screen.getByRole("button", { name: "Refresh missions" }));
     await act(async () => Promise.resolve());
 
     expect(screen.getByRole("button", { name: "Apply selected mission" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Restore profile default" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reset to default" })).toBeEnabled();
   });
+  it("refuses a selection under an armed or flying aircraft on every profile, the simulation included", async () => {
+    const catalogResponse = {
+      request_id: "catalog-list-5",
+      command_id: "mission.catalog.list",
+      accepted: true,
+      result: { catalog: { schema: "iii.mission-catalog/v1", active_profile: "sim", entries: [{ id: "inspection-production", classification: "production", profiles: ["sim"], available: true }] } },
+    };
+    const airborne = landedState();
+    airborne.domains.vehicle = { ...airborne.domains.vehicle!, armed: false, in_air: true };
+    render(<MissionPage state={airborne} dispatchCommand={vi.fn().mockResolvedValue(catalogResponse)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh missions" }));
+    await act(async () => Promise.resolve());
+    expect(screen.getByRole("button", { name: "Apply selected mission" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset to default" })).toBeDisabled();
+    expect(screen.getAllByText("Vehicle is in the air: a mission is never selected under a flying aircraft.").length).toBeGreaterThan(0);
+  });
+
+  it("shows the selection the aircraft reports: its source, why it fell back, and the last refusal", () => {
+    const state = landedState();
+    state.domains.mission!.specification = {
+      ...state.domains.mission!.specification!,
+      selection_source: "fallback",
+      selection_note: "the stored mission selection field-hover is no longer installed; the profile default runs",
+      selection_persisted: true,
+      last_selection_refusal: "mission selection refused: PX4 reports the vehicle armed",
+    };
+    render(<MissionPage state={state} dispatchCommand={vi.fn()} />);
+    expect(screen.getByText("profile default: the stored selection was not restored")).toBeInTheDocument();
+    expect(screen.getByText("the stored mission selection field-hover is no longer installed; the profile default runs")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Last refused selection: mission selection refused: PX4 reports the vehicle armed");
+  });
+
   it("starts the active catalog's reported root instead of a hard-coded inspection mode", () => {
     const state = readyState();
     state.domains.mission!.latest = { owned_mode: "reach_cable" };

@@ -51,6 +51,7 @@ import { Px4LogDownloadBanner, StorageWarningBanner } from "../pages/FlightDataP
 import { Px4RebootBanner } from "../pages/Px4RebootStatus";
 import { LifecycleProgressBanner } from "../pages/LifecycleProgress";
 import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
+import { MissionHeader } from "./MissionHeader";
 import { canonicalizeLocation, pageFromLocation, pushPage, type AppPage } from "./routes";
 
 export type { AppPage };
@@ -219,6 +220,8 @@ export function AppShell({
             </div>
           ) : null}
         </div>
+        {/* The selected mission (drone state) and the mission status, on every page. */}
+        <MissionHeader state={state} onOpenMission={() => requestPageChange("mission")} />
         {activeAlert ? (
           <CriticalWarningBanner
             title={activeAlert.title}

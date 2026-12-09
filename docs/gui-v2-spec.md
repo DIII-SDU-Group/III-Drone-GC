@@ -1256,8 +1256,10 @@ Real-profile acceptance:
   responding, runtime booted, and system active.
 - PX4 command adapter reports MAVLink/MAVSDK connection state from the onboard
   runtime host.
-- Dangerous runtime mutations are blocked while armed, in flight, or vehicle
-  state is unknown/stale.
+- Whole-stack stop, restart and shutdown, and stopping the DDS agent or the
+  arming authority, are refused by the system daemon while PX4 reports the
+  aircraft armed or in flight (an unknown state unless overridden); boot,
+  start and single-entity commands are never refused (arming audit D1).
 
 Parity acceptance:
 
@@ -1510,9 +1512,9 @@ Runtime control confirmation:
 - A future explicitly safe service allow-list may relax this, but v2 starts
   blocked by default.
 - Runtime-control gating fails closed when vehicle armed/in-flight state is
-  unknown or stale.
-- If vehicle state is unknown/stale, dangerous runtime mutations are blocked and
-  read-only status/log operations remain available.
+  unknown: the daemon refuses stop, restart and shutdown unless the operator
+  overrides an unknown state (never an armed or flying aircraft).
+- Read-only status/log operations remain available in every vehicle state.
 
 The GUI includes a dedicated Configuration page:
 

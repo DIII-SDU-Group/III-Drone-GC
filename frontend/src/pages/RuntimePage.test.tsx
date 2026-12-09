@@ -113,6 +113,41 @@ describe("RuntimePage", () => {
     expect(dispatch).toHaveBeenCalledWith("runtime.restart", { cold: true });
   });
 
+  it("shows the aircraft's in-flight refusal and overrides only an unknown state on request", async () => {
+    vi.useFakeTimers();
+    const refusal = "stop refused: PX4 reports the aircraft armed (a whole-stack stop takes III's PX4 modes away)";
+    const dispatch = vi.fn((commandId: string, parameters?: Record<string, unknown>) =>
+      commandId === "runtime.stop" && !parameters?.force
+        ? Promise.resolve({
+            request_id: "stop-1",
+            command_id: "runtime.stop",
+            accepted: false,
+            message: refusal,
+            rejection: { code: "conflict" as const, message: refusal, details: { daemon_code: "LIFECYCLE_REFUSED_IN_FLIGHT" } },
+          })
+        : response(commandId),
+    );
+    render(<RuntimePage state={state()} dispatchCommand={dispatch} />);
+    const grid = () => within(document.querySelector(".runtime-mutation-grid") as HTMLElement);
+    // Boot and start are never gated by the vehicle state (in-flight recovery).
+    expect(screen.getByText(/Boot, start and single-entity commands always run/)).toBeInTheDocument();
+    await hold(grid().getByRole("button", { name: "Stop" }));
+    expect(dispatch).toHaveBeenCalledWith("runtime.stop", undefined);
+    await act(async () => { for (let index = 0; index < 5; index += 1) await Promise.resolve(); });
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    const override = screen.getByRole("checkbox", { name: "Override an unknown vehicle state" });
+    fireEvent.click(override);
+    await act(async () => { for (let index = 0; index < 10; index += 1) await Promise.resolve(); });
+    await hold(grid().getByRole("button", { name: "Stop" }));
+    expect(dispatch).toHaveBeenCalledWith("runtime.stop", { force: true });
+    await act(async () => { for (let index = 0; index < 10; index += 1) await Promise.resolve(); });
+    await hold(grid().getByRole("button", { name: "Restart" }));
+    expect(dispatch).toHaveBeenCalledWith("runtime.restart", { cold: false, force: true });
+    await act(async () => { for (let index = 0; index < 10; index += 1) await Promise.resolve(); });
+    await hold(grid().getByRole("button", { name: "Shutdown" }));
+    expect(dispatch).toHaveBeenCalledWith("runtime.shutdown", { force: true });
+  });
+
   it("exposes disabled mutation reasons as accessible descriptions", () => {
     const disconnected = state({ connection: { connected: false, stale: true, reconnect_attempt: 1, next_reconnect_delay_ms: 1000, commands_disabled_reason: "Disconnected from runtime API." } });
     render(<RuntimePage state={disconnected} dispatchCommand={vi.fn()} />);

@@ -76,8 +76,11 @@ safety justification.
   before connecting; a mismatched identity is rejected.
 - [ ] Dashboard, Mission, Flight, Payload, Perception, Map, Configuration,
   Flight data, and Logs show fresh typed state or an explicit unavailable reason.
-- [ ] Dangerous runtime mutations blocked while armed/in-flight/unknown are
-  disabled in the UI and rejected by the runtime API.
+- [ ] Whole-stack Stop, Restart and Shutdown (and stopping the DDS agent or the
+  arming authority) are refused by the system daemon while PX4 reports the
+  aircraft armed or in the air, with the reason shown; an unknown state is
+  refused unless "Override an unknown vehicle state" is checked; Boot, Start
+  and single-entity commands always run (in-flight recovery).
 - [ ] Stop criteria remain visible from Mission and as persistent alerts.
 
 ### Manual Overview Preparation

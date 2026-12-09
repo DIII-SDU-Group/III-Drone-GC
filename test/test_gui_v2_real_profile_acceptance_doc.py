@@ -10,7 +10,8 @@ REQUIRED_EVIDENCE_TOPICS = [
     "Reconnect restores state without queued commands",
     "Runtime API status distinguishes API/daemon/socket/booted/active",
     "MAVSDK/MAVLink state is visible",
-    "Dangerous runtime mutations blocked while armed/in-flight/unknown",
+    "are refused by the system daemon while PX4 reports the\n  aircraft armed or in the air",
+    "Boot, Start\n  and single-entity commands always run",
 ]
 
 

@@ -2138,3 +2138,23 @@ code {
 .gripper-state--closed {
   color: #1d6b3a;
 }
+
+/* Lifecycle operations step by step (boot, start, stop, restart, shutdown). */
+.lifecycle-progress h4 { margin: 10px 0 4px; font-size: 0.95rem; }
+.lifecycle-state--failed { color: #7f1628; font-weight: 700; }
+.lifecycle-state--succeeded { color: #0c5130; font-weight: 700; }
+.lifecycle-result { margin: 4px 0; color: #0c5130; }
+.lifecycle-warning { margin: 4px 0; padding: 6px 10px; border-left: 3px solid #a86b00; background: #fff6e0; color: #4d3500; }
+.lifecycle-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.lifecycle-step { display: grid; grid-template-columns: 76px minmax(160px, 260px) 1fr 72px; gap: 8px; align-items: baseline; padding: 3px 8px; border-left: 3px solid #c8d1dc; background: #ffffff; color: #6b7a89; }
+.lifecycle-step__state { font-weight: 700; text-transform: uppercase; font-size: 0.75rem; }
+.lifecycle-step__label { font-weight: 600; color: #17202a; overflow-wrap: anywhere; }
+.lifecycle-step__detail { overflow-wrap: anywhere; }
+.lifecycle-step__elapsed { text-align: right; font-variant-numeric: tabular-nums; }
+.lifecycle-step--running { border-left-color: #2f5f8a; background: #e6f0fa; color: #17202a; }
+.lifecycle-step--waiting { border-left-color: #a86b00; background: #fff6e0; color: #4d3500; }
+.lifecycle-step--done { border-left-color: #0f6b3e; color: #0c5130; }
+.lifecycle-step--failed { border-left-color: #9b1c31; background: #fde8ec; color: #7f1628; }
+.lifecycle-step--skipped { color: #9aa6b2; }
+.lifecycle-banner { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border: 1px solid #2f5f8a; border-radius: 8px; background: #e6f0fa; color: #17202a; padding: 10px 14px; }
+.lifecycle-banner span { flex: 1 1 320px; }

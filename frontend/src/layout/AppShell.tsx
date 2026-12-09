@@ -49,6 +49,7 @@ import { flightDataStatusSummary, px4LogBlocking, storageWarning } from "../form
 import { gripperStateLabel } from "../format/gripper";
 import { Px4LogDownloadBanner, StorageWarningBanner } from "../pages/FlightDataPage";
 import { Px4RebootBanner } from "../pages/Px4RebootStatus";
+import { LifecycleProgressBanner } from "../pages/LifecycleProgress";
 import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
 import { canonicalizeLocation, pageFromLocation, pushPage, type AppPage } from "./routes";
 
@@ -230,6 +231,9 @@ export function AppShell({
         {currentPage.id !== "flight-data" ? <Px4LogDownloadBanner flightData={state.domains.flight_data} /> : null}
         {currentPage.id !== "flight-data" ? <StorageWarningBanner flightData={state.domains.flight_data} /> : null}
         <Px4RebootBanner flightData={state.domains.flight_data} />
+        {currentPage.id !== "runtime" ? (
+          <LifecycleProgressBanner system={state.domains.system} onOpen={() => requestPageChange("runtime")} />
+        ) : null}
         {pendingCommand ? (
           <section className="command-transition" role="status">
             <strong>{pendingCommand.status === "accepted" ? "Command accepted" : "Command running"}</strong>

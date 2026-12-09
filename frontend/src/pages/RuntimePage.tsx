@@ -12,6 +12,8 @@ import type { RuntimeCommandDispatcher } from "../api/commands";
 import { runtimeProfile, type RuntimeStoreState } from "../state";
 import { Px4LogDownloadBanner } from "./FlightDataPage";
 import { px4RebootActive } from "../format/px4Reboot";
+import { lifecycleOperation, operationActive } from "../format/lifecycle";
+import { LifecycleProgressPanel } from "./LifecycleProgress";
 
 const RUNTIME_COMMANDS = {
   boot: "runtime.boot",
@@ -66,7 +68,14 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
   const serviceMutationDisabledReason = runtimeSafetyDisabledReason(state);
   const parameterRestartDisabledReason = parameterColdRestartDisabledReason(state);
   const pendingConstantNames = configurationPendingConstantNames(state);
-  const mutationBusyReason = pendingMutation ? "A runtime lifecycle command is pending." : undefined;
+  // A running operation (also one started from the CLI or another GUI)
+  // blocks the next one; the daemon would only queue it.
+  const runningOperation = lifecycleOperation(state.domains.system);
+  const mutationBusyReason = pendingMutation
+    ? "A runtime lifecycle command is pending."
+    : operationActive(runningOperation)
+      ? `${runningOperation?.title} is running; its steps are shown below.`
+      : undefined;
   const gated = (reason?: string | null) => mutationBusyReason ?? reason ?? undefined;
   useEffect(() => {
     if (readDisabledReason) {
@@ -181,6 +190,8 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
         </dl>
         <Px4LogDownloadBanner flightData={state.domains.flight_data} />
       </section>
+
+      <LifecycleProgressPanel system={state.domains.system} />
 
       <section className="workflow-section">
         <div className="workflow-section__heading">
@@ -616,8 +627,16 @@ function normalizeRows(raw: unknown): RuntimeInventoryRow[] {
     .filter((item): item is RuntimeInventoryRow => item !== null);
 }
 
+// A daemon service's own state (ready, starting, not_ready, stopped, exited)
+// with what it waits for: a service still starting is never shown as dead.
+function serviceStateText(record: Record<string, unknown>): string | undefined {
+  if (typeof record.state !== "string" || !("state_detail" in record)) return undefined;
+  const state = record.state.replace("_", " ");
+  return typeof record.state_detail === "string" && record.state !== "ready" ? `${state} (${record.state_detail})` : state;
+}
+
 function rowState(record: Record<string, unknown>): Omit<RuntimeInventoryRow, "id"> {
-  const state = record.state ?? record.status ?? record.reason;
+  const state = serviceStateText(record) ?? record.state ?? record.status ?? record.reason;
   const alive = typeof record.alive === "boolean" ? record.alive : undefined;
   const ready = typeof record.ready === "boolean" ? record.ready : undefined;
   const derivedState =

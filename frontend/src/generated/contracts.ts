@@ -399,6 +399,37 @@ export interface InspectionStartEligibility {
   freshness?: Freshness;
 }
 
+export interface LifecycleOperation {
+  id: string;
+  command: string;
+  title: string;
+  state: "queued" | "running" | "succeeded" | "failed";
+  source?: string | null;
+  parameters?: Record<string, unknown>;
+  queued_behind?: string | null;
+  queued_at?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  elapsed_s?: number | null;
+  phases?: Array<string>;
+  steps?: Array<LifecycleStep>;
+  result?: string | null;
+  error?: string | null;
+  warnings?: Array<string>;
+  seq?: number;
+}
+
+export interface LifecycleStep {
+  id: string;
+  label: string;
+  phase?: string | null;
+  entity?: string | null;
+  state?: "pending" | "running" | "waiting" | "done" | "failed" | "skipped";
+  detail?: string | null;
+  started_at?: string | null;
+  elapsed_s?: number | null;
+}
+
 export type MapProjection = "powerline_orthogonal" | "top_down";
 
 export interface MapPylonEndpoint {
@@ -852,6 +883,7 @@ export interface SystemDomainState {
   iii_state?: "running" | "stopped" | "transition" | "unknown";
   log_session_id?: string | null;
   log_session_dir?: string | null;
+  lifecycle_operation?: LifecycleOperation | null;
 }
 
 export interface TargetState {

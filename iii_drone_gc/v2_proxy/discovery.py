@@ -12,9 +12,10 @@ from pydantic import Field
 
 from iii_drone_contracts.envelopes import ContractModel
 
+from .runtime_host import SOURCE_STORED, RuntimeHostState
+
 
 RUNTIME_API_SERVICE_TYPE = "_iii-runtime-api._tcp.local."
-AIRCRAFT_MDNS_HOSTNAME = "iii.local"
 
 
 def _utc_now() -> datetime:
@@ -78,12 +79,14 @@ class ZeroconfDiscoveryProvider:
 
     def __init__(
         self,
+        allowed_host: str,
         service_type: str = RUNTIME_API_SERVICE_TYPE,
-        allowed_hostname: str = AIRCRAFT_MDNS_HOSTNAME,
         interface_addresses: Callable[[], frozenset[str]] = _interface_addresses,
     ):
+        # Only the stored host's Runtime API is taken: its mDNS server name
+        # (an .local host) or one of its addresses (an IPv4 host).
         self.service_type = service_type
-        self.allowed_hostname = allowed_hostname.rstrip(".").lower()
+        self.allowed_host = allowed_host.rstrip(".").lower()
         self._interface_addresses = interface_addresses
         self._start_lock = Lock()
         self._changed = Condition()
@@ -143,9 +146,8 @@ class ZeroconfDiscoveryProvider:
                     timeout=resolve_timeout_ms,
                     question_type=DNSQuestionType.QM,
                 )
-                server = str(getattr(info, "server", "")).rstrip(".").lower()
                 endpoint = None
-                if info is not None and server == provider.allowed_hostname:
+                if info is not None and provider.matches(info):
                     endpoint = _endpoint_from_service_info(name=name, info=info)
                 provider._record(zeroconf, name, endpoint)
 
@@ -171,6 +173,13 @@ class ZeroconfDiscoveryProvider:
             question_type=DNSQuestionType.QM,
         )
 
+    def matches(self, info: Any) -> bool:
+        server = str(getattr(info, "server", "")).rstrip(".").lower()
+        if server == self.allowed_host:
+            return True
+        addresses = info.parsed_addresses() if hasattr(info, "parsed_addresses") else []
+        return self.allowed_host in {str(address).lower() for address in addresses}
+
     def _record(
         self, zeroconf: Any, name: str, endpoint: RuntimeEndpointSummary | None
     ) -> None:
@@ -184,12 +193,43 @@ class ZeroconfDiscoveryProvider:
             self._changed.notify_all()
 
 
+def default_provider(runtime_host: RuntimeHostState) -> DiscoveryProvider:
+    """mDNS for the stored host only; nothing to browse for without one."""
+
+    if runtime_host.source == SOURCE_STORED and runtime_host.host:
+        return ZeroconfDiscoveryProvider(runtime_host.host)
+    return StaticDiscoveryProvider([])
+
+
+def host_endpoint(runtime_host: RuntimeHostState) -> RuntimeEndpointSummary | None:
+    """The Runtime API the GUI offers for its host (the local one without a host)."""
+
+    if not runtime_host.base_url or not runtime_host.endpoint_id:
+        return None
+    parsed = urlparse(runtime_host.base_url)
+    stored = runtime_host.source == SOURCE_STORED
+    return RuntimeEndpointSummary(
+        endpoint_id=runtime_host.endpoint_id,
+        source="stored" if stored else "local",
+        runtime_name=(
+            f"{runtime_host.host} (stored host)" if stored else "Local runtime (no host set)"
+        ),
+        base_url=runtime_host.base_url,
+        address=parsed.hostname or "",
+        port=parsed.port or 0,
+        reachable=None,
+    )
+
+
 class RuntimeDiscoveryService:
     def __init__(
         self,
         provider: DiscoveryProvider | None = None,
+        runtime_host: RuntimeHostState | None = None,
     ):
-        self.provider = provider or ZeroconfDiscoveryProvider()
+        # Without an explicit provider, mDNS looks for the stored host alone.
+        self.runtime_host = runtime_host
+        self.provider = provider or default_provider(runtime_host or RuntimeHostState.from_env())
         self._manual_endpoints: dict[str, RuntimeEndpointSummary] = {}
         self._last_discovered: dict[str, RuntimeEndpointSummary] = {}
 
@@ -198,6 +238,9 @@ class RuntimeDiscoveryService:
             endpoint.endpoint_id: endpoint
             for endpoint in self.provider.scan(timeout_s=timeout_s)
         }
+        offered = host_endpoint(self.runtime_host) if self.runtime_host is not None else None
+        if offered is not None:
+            discovered.setdefault(offered.endpoint_id, offered)
         self._last_discovered = discovered
         return sorted(
             _deduplicate_by_base_url(

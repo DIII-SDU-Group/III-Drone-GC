@@ -7,12 +7,13 @@ is synchronized with a small residual offset (it reports this on
 ground control asks the III CLI, once per appearance, to bring the aircraft
 clock into sync:
 
-    iii host clock sync --host iii.local --confirm --non-interactive --json
+    iii host clock sync --host <host> --confirm --non-interactive --json
 
-The aircraft is the one this companion observes at ``iii.local`` (named
-explicitly, never the ground computer's stored host); the CLI reads its
-profile from the aircraft's Runtime API, which reports the profile
-provisioned on it, and settles only real and opti_track aircraft.
+The host is the one this companion observes: the ground computer's stored host
+(``iii host set``), named explicitly so that the command acts on the same
+aircraft. The CLI reads its profile from the aircraft's Runtime API, which
+reports the profile provisioned on it, and settles only real and opti_track
+aircraft.
 
 The command runs on the ground computer, exits 0 once the aircraft reports a
 settled clock and non-zero otherwise, and must refuse while the aircraft is
@@ -25,11 +26,10 @@ import subprocess
 from typing import Any, Callable
 
 AIRCRAFT_CLOCK_PROFILES = frozenset({"real", "opti_track"})
-AIRCRAFT_HOST = "iii.local"
 CLOCK_SYNC_TIMEOUT_SECONDS = 45
 
 
-def aircraft_clock_sync_command(profile: str, *, host: str = AIRCRAFT_HOST) -> list[str]:
+def aircraft_clock_sync_command(profile: str, *, host: str) -> list[str]:
     """The sync command for an aircraft observed with ``profile``.
 
     The profile only decides whether a sync applies; the CLI takes it from the
@@ -53,13 +53,14 @@ def aircraft_clock_sync_command(profile: str, *, host: str = AIRCRAFT_HOST) -> l
 def run_aircraft_clock_sync(
     profile: str,
     *,
+    host: str,
     runner: Callable[..., Any] = subprocess.run,
     **runner_options: Any,
 ) -> tuple[str, int | None]:
     """Run the sync command; return its outcome and exit code."""
     try:
         completed = runner(
-            aircraft_clock_sync_command(profile),
+            aircraft_clock_sync_command(profile, host=host),
             check=False,
             text=True,
             timeout=CLOCK_SYNC_TIMEOUT_SECONDS,

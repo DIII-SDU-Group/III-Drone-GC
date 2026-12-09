@@ -183,12 +183,13 @@ def fake_zeroconf(monkeypatch):
     return state
 
 
-def _provider(addresses=frozenset({"192.168.1.10"})):
+def _provider(addresses=frozenset({"192.168.1.10"}), host="iii.local"):
     from iii_drone_gc.v2_proxy.discovery import ZeroconfDiscoveryProvider
 
     current = {"addresses": addresses}
+    # `host` is this computer's stored host (iii host set).
     provider = ZeroconfDiscoveryProvider(
-        interface_addresses=lambda: current["addresses"]
+        host, interface_addresses=lambda: current["addresses"]
     )
     return provider, current
 
@@ -203,7 +204,54 @@ def test_automatic_zeroconf_provider_rejects_non_aircraft_hostname(
     assert provider.scan(timeout_s=0.01) == []
 
 
-def test_automatic_zeroconf_provider_accepts_only_iii_local(fake_zeroconf):
+def test_an_ipv4_stored_host_matches_the_service_by_its_address(fake_zeroconf):
+    fake_zeroconf.services["aircraft"] = _FakeInfo("iii.local.")
+    provider, _ = _provider(host="192.168.1.50")
+    assert [endpoint.endpoint_id for endpoint in provider.scan(timeout_s=0.01)] == ["aircraft"]
+    other, _ = _provider(host="10.42.0.15")
+    assert other.scan(timeout_s=0.01) == []
+
+
+def test_the_gui_offers_its_stored_host_or_the_local_runtime_never_a_builtin_name():
+    from iii_drone_gc.v2_proxy.discovery import (
+        RuntimeDiscoveryService,
+        StaticDiscoveryProvider,
+        ZeroconfDiscoveryProvider,
+        default_provider,
+    )
+    from iii_drone_gc.v2_proxy.runtime_host import RuntimeHostState
+
+    stored = RuntimeHostState.from_env({
+        "III_GC_RUNTIME_HOST": "10.42.0.15",
+        "III_GC_RUNTIME_HOST_SOURCE": "stored",
+        "III_GC_RUNTIME_HOST_FILE": "/home/op/.config/iii/host.json",
+    })
+    assert stored.description == "10.42.0.15 (stored host, /home/op/.config/iii/host.json)"
+    service = RuntimeDiscoveryService(StaticDiscoveryProvider([]), runtime_host=stored)
+    [offered] = service.list_runtimes(timeout_s=0.01)
+    assert (offered.endpoint_id, offered.source, offered.base_url) == (
+        "stored:http://10.42.0.15:8765", "stored", "http://10.42.0.15:8765"
+    )
+    assert service.endpoint_by_id("stored:http://10.42.0.15:8765") == offered
+    provider = default_provider(stored)
+    assert isinstance(provider, ZeroconfDiscoveryProvider)
+    assert provider.allowed_host == "10.42.0.15"
+
+    none = RuntimeHostState.from_env({"III_GC_RUNTIME_HOST_FILE": "/home/op/.config/iii/host.json"})
+    assert none.host is None and none.source == "none"
+    assert none.description.startswith("No host is set (nothing stored in /home/op/.config/iii/host.json)")
+    [local] = RuntimeDiscoveryService(StaticDiscoveryProvider([]), runtime_host=none).list_runtimes()
+    assert (local.source, local.base_url) == ("local", "http://127.0.0.1:8765")
+    assert isinstance(default_provider(none), StaticDiscoveryProvider)
+
+    invalid = RuntimeHostState.from_env({
+        "III_GC_RUNTIME_HOST_SOURCE": "invalid",
+        "III_GC_RUNTIME_HOST_ERROR": "the stored host file x is not valid JSON",
+    })
+    assert invalid.description.startswith("No usable host: the stored host file x is not valid JSON")
+
+
+def test_automatic_zeroconf_provider_accepts_only_the_stored_host(fake_zeroconf):
     import zeroconf
 
     fake_zeroconf.services["aircraft"] = _FakeInfo("iii.local.")

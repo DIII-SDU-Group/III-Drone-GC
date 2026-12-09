@@ -384,6 +384,22 @@ code {
   color: #334658;
 }
 
+.runtime-host {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #c9d4de;
+  border-radius: 8px;
+  background: #f4f7fa;
+  color: #22313f;
+}
+
+.runtime-host--none,
+.runtime-host--invalid {
+  border-color: #b7791f;
+  background: #fff7e6;
+  color: #6b4a0f;
+}
+
 .section-heading {
   display: flex;
   align-items: center;

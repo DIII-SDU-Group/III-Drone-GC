@@ -6,6 +6,7 @@ import {
   createGcProxyClient,
   type GcProxyClient,
   type RuntimeEndpointSummary,
+  type RuntimeHostState,
   type SessionResponse,
 } from "../api/gcProxy";
 import {
@@ -73,6 +74,7 @@ export function SessionGate({
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [status, setStatus] = useState<ConnectionStatus>(session ? "restoring" : "prelogin");
   const [error, setError] = useState<string | null>(null);
+  const [runtimeHost, setRuntimeHost] = useState<RuntimeHostState | null>(null);
   const websocketRef = useRef<WebSocket | null>(null);
   const websocketReconnectRef = useRef<number | null>(null);
 
@@ -80,6 +82,28 @@ export function SessionGate({
     onAuthenticatedChange(status === "authenticated" && Boolean(session));
     onSessionTokenChange(status === "authenticated" ? session?.token ?? null : null);
   }, [onAuthenticatedChange, onSessionTokenChange, session, status]);
+
+  useEffect(() => {
+    if (!proxyClient.runtimeHost) {
+      return;
+    }
+    let active = true;
+    proxyClient
+      .runtimeHost()
+      .then((state) => {
+        if (active) {
+          setRuntimeHost(state);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRuntimeHost(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [proxyClient]);
 
   useEffect(() => {
     let active = true;
@@ -258,6 +282,12 @@ export function SessionGate({
           <span className="connection-strip__label">Runtime</span>
           <strong>{session.runtimeName}</strong>
         </div>
+        {runtimeHost ? (
+          <div title={runtimeHost.description}>
+            <span className="connection-strip__label">Host</span>
+            <strong>{runtimeHostLabel(runtimeHost)}</strong>
+          </div>
+        ) : null}
         <div>
           <span className="connection-strip__label">Aircraft</span>
           <strong>{session.systemId ?? "identity unavailable"}</strong>
@@ -297,6 +327,16 @@ export function SessionGate({
         </div>
 
         <p className="login-card__status">{statusDetail}</p>
+
+        {runtimeHost ? (
+          <p
+            className={`runtime-host runtime-host--${runtimeHost.source}`}
+            role={runtimeHost.source === "stored" ? undefined : "note"}
+            aria-label="Runtime host"
+          >
+            <strong>Host:</strong> {runtimeHost.description}
+          </p>
+        ) : null}
 
         {error ? <p className="form-error" role="alert">{error}</p> : null}
 
@@ -458,6 +498,16 @@ function closeStateSocket(ref: MutableRefObject<WebSocket | null>, reconnectRef:
   }
   ref.current?.close();
   ref.current = null;
+}
+
+function runtimeHostLabel(state: RuntimeHostState): string {
+  if (state.source === "stored" && state.host) {
+    return `${state.host} (stored host)`;
+  }
+  if (state.source === "invalid") {
+    return "no usable host";
+  }
+  return "no host set (local runtime)";
 }
 
 function readableError(reason: unknown): string {

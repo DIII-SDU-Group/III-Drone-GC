@@ -1,9 +1,11 @@
 """Login-scoped discovery, clock, and configuration-mirror companions.
 
 The companion is deliberately ROS/DDS/MAVSDK-free. Aircraft discovery and clock
-alignment recognize only ``iii.local``. The mirror may additionally bind explicit
-``localhost`` for the automatically launched simulation workflow; arbitrary manual
-proxy endpoints can never trigger privileged or unattended companion actions.
+alignment act only on this ground computer's stored host (``iii host set``,
+``~/.config/iii/host.json``); without one they refuse to start. The mirror may
+additionally bind explicit ``localhost`` for the automatically launched
+simulation workflow; arbitrary manual proxy endpoints can never trigger
+privileged or unattended companion actions.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from iii_drone_contracts import stored_host as stored_host_file
 from iii_drone_contracts.configuration_capture import (
     ConfigurationCaptureError,
     canonical_json,
@@ -34,7 +37,7 @@ from iii_drone_contracts.configuration_capture import (
 from .clock_sync import AIRCRAFT_CLOCK_PROFILES, run_aircraft_clock_sync
 
 SCHEMA = "iii.gc-companion-state/v1"
-HOSTNAME = "iii.local"
+LOCALHOST = "localhost"
 DISCOVERY_REQUEST_TIMEOUT_SECONDS = 5
 CONFIGURATION_REQUEST_TIMEOUT_SECONDS = 15
 DEFAULT_PORT = 8765
@@ -147,7 +150,7 @@ class RuntimeObservation:
     runtime_id: str | None
     system_id: str | None
     error: str | None = None
-    hostname: str = HOSTNAME
+    hostname: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -160,21 +163,41 @@ class RuntimeObservation:
         }
 
 
+def stored_runtime_host() -> str | None:
+    """This ground computer's stored host (iii host set), or None."""
+    resolution = stored_host_file.resolve()
+    if resolution["source"] == stored_host_file.SOURCE_INVALID:
+        raise CompanionError(str(resolution["error"]))
+    return resolution["host"]
+
+
 class RuntimeClient:
-    """Small injectable HTTP client fixed to the aircraft mDNS name."""
+    """Small injectable HTTP client bound to the stored host (or localhost)."""
 
     def __init__(
         self,
         *,
         port: int = DEFAULT_PORT,
-        hostname: str = HOSTNAME,
+        hostname: str | None = None,
         opener: Callable[..., Any] = urlopen,
+        stored_host: str | None = None,
     ) -> None:
         if not 1 <= port <= 65535:
             raise CompanionError("runtime port is outside the TCP range")
         self.port = port
-        if hostname not in {HOSTNAME, "localhost"}:
-            raise CompanionError("runtime hostname is outside the fixed target set")
+        aircraft = stored_host if stored_host is not None else stored_runtime_host()
+        if hostname is None:
+            if aircraft is None:
+                raise CompanionError(
+                    "no host is set on this computer: run 'iii host set <host>' "
+                    f"({stored_host_file.path()})"
+                )
+            hostname = aircraft
+        if hostname not in {aircraft, LOCALHOST}:
+            raise CompanionError(
+                f"runtime host {hostname!r} is neither this computer's stored host "
+                f"({aircraft or 'none set'}) nor localhost"
+            )
         self.hostname = hostname
         self.opener = opener
 
@@ -325,9 +348,9 @@ class Companion:
     ) -> None:
         if role not in ROLES:
             raise CompanionError("unsupported companion role")
-        if role in {"discovery", "clock"} and client.hostname != HOSTNAME:
+        if role in {"discovery", "clock"} and client.hostname == LOCALHOST:
             raise CompanionError(
-                "automatic discovery and clock roles are aircraft-only"
+                "automatic discovery and clock roles act only on the stored aircraft host"
             )
         self.role = role
         self.state_root = _require_private_directory(state_root)
@@ -382,6 +405,7 @@ class Companion:
             )
         outcome, exit_code = run_aircraft_clock_sync(
             str(observation.profile),
+            host=self.client.hostname,
             runner=self.runner,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -647,7 +671,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--interval", type=float, default=15.0)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument(
-        "--runtime-host", choices=(HOSTNAME, "localhost"), default=HOSTNAME
+        "--runtime-host",
+        default=None,
+        help="localhost, or (the default) this computer's stored host: iii host set",
     )
     parser.add_argument("--state-root", type=Path)
     parser.add_argument("--operations-root", type=Path)
@@ -664,11 +690,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     state_root = args.state_root or state_home / "iii/gc"
     workspace = Path(os.environ.get("WORKSPACE_DIR", str(Path.home())))
     operations_root = args.operations_root or workspace / ".iii/operations"
+    try:
+        client = RuntimeClient(port=args.port, hostname=args.runtime_host)
+    except CompanionError as exc:
+        raise SystemExit(f"iii-gc-companion: {exc}") from None
     companion = Companion(
         role=args.role,
         state_root=state_root,
         operations_root=operations_root,
-        client=RuntimeClient(port=args.port, hostname=args.runtime_host),
+        client=client,
     )
     stop = threading.Event()
 

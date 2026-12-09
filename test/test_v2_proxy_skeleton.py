@@ -115,3 +115,24 @@ def test_v2_proxy_sources_have_no_runtime_or_ros_dependencies():
                 offenders.append(f"{source.relative_to(PACKAGE_ROOT)} imports {token}")
 
     assert offenders == []
+
+
+def test_gc_proxy_says_which_host_it_acts_on_and_where_it_came_from(monkeypatch):
+    from iii_drone_gc.v2_proxy.runtime_host import RuntimeHostState
+
+    monkeypatch.setenv("III_GC_RUNTIME_HOST", "10.42.0.15")
+    monkeypatch.setenv("III_GC_RUNTIME_HOST_SOURCE", "stored")
+    monkeypatch.setenv("III_GC_RUNTIME_HOST_FILE", "/home/op/.config/iii/host.json")
+    settings = GCProxySettings.from_env()
+    client = TestClient(create_app(settings))
+
+    host = client.get("/runtime/host").json()
+    assert host["host"] == "10.42.0.15" and host["source"] == "stored"
+    assert host["description"] == "10.42.0.15 (stored host, /home/op/.config/iii/host.json)"
+    assert client.get("/identity").json()["runtime_host"]["host"] == "10.42.0.15"
+
+    none = TestClient(create_app(GCProxySettings(runtime_host=RuntimeHostState.from_env({}))))
+    state = none.get("/runtime/host").json()
+    assert state["host"] is None and state["source"] == "none"
+    assert "No host is set" in state["description"] and "iii host set <host>" in state["description"]
+    assert state["base_url"] == "http://127.0.0.1:8765"

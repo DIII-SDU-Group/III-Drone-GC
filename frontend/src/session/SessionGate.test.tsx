@@ -109,6 +109,40 @@ describe("SessionGate", () => {
     expect(screen.queryByText("mission")).not.toBeInTheDocument();
   });
 
+  it("names the stored host the GUI acts on and where it came from", async () => {
+    renderGate(
+      createClient({
+        runtimeHost: vi.fn().mockResolvedValue({
+          host: "10.42.0.15",
+          source: "stored",
+          file: "/home/op/.config/iii/host.json",
+          description: "10.42.0.15 (stored host, /home/op/.config/iii/host.json)",
+        }),
+      }),
+    );
+
+    expect(await screen.findByLabelText("Runtime host")).toHaveTextContent(
+      "Host: 10.42.0.15 (stored host, /home/op/.config/iii/host.json)",
+    );
+  });
+
+  it("says clearly when no host is set", async () => {
+    renderGate(
+      createClient({
+        runtimeHost: vi.fn().mockResolvedValue({
+          host: null,
+          source: "none",
+          description:
+            "No host is set (nothing stored in ~/.config/iii/host.json): the local runtime on this computer is offered. Run 'iii host set <host>' to act on an aircraft.",
+        }),
+      }),
+    );
+
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("No host is set");
+    expect(note).toHaveTextContent("iii host set <host>");
+  });
+
   it("selects runtime endpoints only through the dropdown", async () => {
     const client = renderGate();
 

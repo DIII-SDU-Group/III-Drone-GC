@@ -7,17 +7,23 @@ from urllib.error import URLError
 
 from iii_drone_contracts.configuration_capture import content_identity
 
+import pytest
+
 from iii_drone_gc.v2_companion import (
     Companion,
-    HOSTNAME,
+    CompanionError,
     RuntimeClient,
     RuntimeObservation,
+    main,
 )
+
+# This ground computer's stored host (iii host set).
+AIRCRAFT = "10.42.0.15"
 
 
 class FakeClient:
     def __init__(self, observations, configuration=None, *, sessions=None, clocks=None):
-        self.hostname = HOSTNAME
+        self.hostname = AIRCRAFT
         self.observations = iter(observations)
         # The aircraft clock reports; None: the runtime cannot report it.
         self.clocks = iter(clocks) if clocks is not None else None
@@ -124,7 +130,7 @@ SYNC_COMMAND = [
     "clock",
     "sync",
     "--host",
-    "iii.local",
+    AIRCRAFT,
     "--confirm",
     "--non-interactive",
     "--json",
@@ -144,7 +150,7 @@ def _companion(tmp_path: Path, role: str, observations, *, runner=None, client=N
     )
 
 
-def test_discovery_persists_only_the_fixed_aircraft_name(tmp_path):
+def test_discovery_persists_only_the_stored_aircraft_host(tmp_path):
     companion = _companion(
         tmp_path,
         "discovery",
@@ -153,7 +159,7 @@ def test_discovery_persists_only_the_fixed_aircraft_name(tmp_path):
 
     result = companion.run_once()
 
-    assert result["target"] == HOSTNAME == "iii.local"
+    assert result["target"] == AIRCRAFT
     assert result["outcome"] == "available"
     path = tmp_path / "state/discovery.json"
     assert path.stat().st_mode & 0o777 == 0o600
@@ -264,10 +270,10 @@ def test_runtime_identity_host_label_is_the_observed_system_id():
 
     def opener(request, timeout):
         del timeout
-        assert request.full_url == "http://iii.local:8765/identity"
+        assert request.full_url == f"http://{AIRCRAFT}:8765/identity"
         return _Response({"runtime_id": "iii-runtime", "profile": "opti_track", "host_label": "iii-drone"})
 
-    observation = RuntimeClient(opener=opener).observe()
+    observation = RuntimeClient(opener=opener, stored_host=AIRCRAFT).observe()
 
     assert observation.reachable is True
     assert (observation.profile, observation.runtime_id, observation.system_id) == (
@@ -608,7 +614,7 @@ def test_mirror_never_claims_success_without_runtime(tmp_path):
     assert result["mirrored"] is False
 
 
-def test_runtime_client_is_hard_bound_to_iii_local(tmp_path):
+def test_runtime_client_is_bound_to_the_stored_host(tmp_path):
     requests = []
 
     class Response:
@@ -625,10 +631,35 @@ def test_runtime_client_is_hard_bound_to_iii_local(tmp_path):
         requests.append((request, kwargs))
         return Response()
 
-    client = RuntimeClient(port=9876, opener=opener)
+    client = RuntimeClient(port=9876, opener=opener, stored_host=AIRCRAFT)
 
     assert client.observe().profile == "sim"
-    assert requests[0][0].full_url == "http://iii.local:9876/identity"
+    assert requests[0][0].full_url == f"http://{AIRCRAFT}:9876/identity"
+    # Only the stored host or localhost: never a built-in or other name.
+    with pytest.raises(CompanionError, match="neither this computer's stored host"):
+        RuntimeClient(hostname="iii.local", opener=opener, stored_host=AIRCRAFT)
+    assert RuntimeClient(hostname="localhost", opener=opener, stored_host=AIRCRAFT).hostname == "localhost"
+
+
+def test_runtime_client_reads_the_stored_host_file_and_refuses_without_one(tmp_path, monkeypatch):
+    host_file = tmp_path / "host.json"
+    monkeypatch.setenv("III_STORED_HOST_FILE", str(host_file))
+    with pytest.raises(CompanionError, match="no host is set"):
+        RuntimeClient()
+    with pytest.raises(SystemExit, match="no host is set"):
+        main(["--role", "clock", "--once", "--state-root", str(tmp_path / "state")])
+    host_file.write_text(json.dumps({"schema": "iii.stored-host/v1", "host": "pi.example"}))
+    assert RuntimeClient().hostname == "pi.example"
+    host_file.write_text("not json")
+    with pytest.raises(CompanionError, match="not valid JSON"):
+        RuntimeClient()
+
+
+def test_aircraft_roles_never_act_on_localhost(tmp_path):
+    client = FakeClient([RuntimeObservation(True, "sim", "runtime", "system")])
+    client.hostname = "localhost"
+    with pytest.raises(CompanionError, match="stored aircraft host"):
+        _companion(tmp_path, "clock", [], client=client)
 
 
 def test_runtime_client_reads_mirror_state_from_the_cli_route():
@@ -648,12 +679,12 @@ def test_runtime_client_reads_mirror_state_from_the_cli_route():
         requests.append((request, kwargs))
         return Response()
 
-    client = RuntimeClient(opener=opener)
+    client = RuntimeClient(opener=opener, stored_host=AIRCRAFT)
 
     client.configuration_state()
 
     request = requests[0][0]
-    assert request.full_url == "http://iii.local:8765/cli/configuration/state"
+    assert request.full_url == f"http://{AIRCRAFT}:8765/cli/configuration/state"
     assert "Authorization" not in request.headers
     assert requests[0][1]["timeout"] == 15
 
@@ -675,5 +706,5 @@ def test_runtime_client_keeps_discovery_timeout_short(tmp_path):
         requests.append((request, kwargs))
         return Response()
 
-    assert RuntimeClient(opener=opener).observe().reachable is True
+    assert RuntimeClient(opener=opener, stored_host=AIRCRAFT).observe().reachable is True
     assert requests[0][1]["timeout"] == 5

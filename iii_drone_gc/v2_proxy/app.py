@@ -30,6 +30,7 @@ from .proxy import (
     build_upstream_ws_url,
     filtered_request_headers,
 )
+from .runtime_host import RuntimeHostState
 from .targets import (
     DEFAULT_PIN_FILE,
     RuntimeTargetManager,
@@ -55,6 +56,8 @@ class GCProxySettings:
     pin_file: str = DEFAULT_PIN_FILE
     runtime_request_timeout_s: float = 180.0
     maintenance_drain_file: str | None = None
+    # The aircraft: this computer's stored host (iii host set), from the launcher.
+    runtime_host: RuntimeHostState | None = None
 
     @classmethod
     def from_env(cls) -> "GCProxySettings":
@@ -107,6 +110,7 @@ class GCProxySettings:
             pin_file=os.environ.get("III_GC_ENV_FILE") or DEFAULT_PIN_FILE,
             runtime_request_timeout_s=runtime_request_timeout_s,
             maintenance_drain_file=maintenance_drain_file,
+            runtime_host=RuntimeHostState.from_env(),
         )
 
 
@@ -115,6 +119,7 @@ class GCProxyIdentity(ContractModel):
     proxy_name: str
     compatibility: ApiCompatibility
     selected_runtime: dict | None = None
+    runtime_host: RuntimeHostState | None = None
 
 
 def create_app(
@@ -128,7 +133,8 @@ def create_app(
     # Clock synchronization is owned by the independent login companion. The
     # proxy remains request-driven and must not turn browser discovery polls into
     # a second scheduler for the privileged clock sync.
-    runtime_discovery = discovery_service or RuntimeDiscoveryService()
+    runtime_host = proxy_settings.runtime_host or RuntimeHostState.from_env()
+    runtime_discovery = discovery_service or RuntimeDiscoveryService(runtime_host=runtime_host)
     runtime_targets = target_manager or RuntimeTargetManager(
         discovery=runtime_discovery,
         expected_runtime_id=proxy_settings.expected_runtime_id,
@@ -230,7 +236,13 @@ def create_app(
                 if target_state.selected
                 else None
             ),
+            runtime_host=runtime_host,
         )
+
+    @app.get("/runtime/host", response_model=RuntimeHostState)
+    def runtime_host_state() -> RuntimeHostState:
+        """The host the GUI acts on and where it came from, or that none is set."""
+        return runtime_host
 
     @app.get(
         "/runtime/discovery", response_model=dict[str, list[RuntimeEndpointSummary]]

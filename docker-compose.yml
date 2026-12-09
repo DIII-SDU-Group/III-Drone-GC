@@ -24,6 +24,12 @@ services:
       III_GC_EXPECTED_RUNTIME_ID: ${III_GC_EXPECTED_RUNTIME_ID:-}
       III_GC_EXPECTED_SYSTEM_ID: ${III_GC_EXPECTED_SYSTEM_ID:-}
       III_GC_EXPECTED_PROFILE: ${III_GC_EXPECTED_PROFILE:-}
+      # The aircraft: this computer's stored host (iii host set), resolved by
+      # the launcher; empty with source "none" when no host is set.
+      III_GC_RUNTIME_HOST: ${III_GC_RUNTIME_HOST:-}
+      III_GC_RUNTIME_HOST_SOURCE: ${III_GC_RUNTIME_HOST_SOURCE:-none}
+      III_GC_RUNTIME_HOST_FILE: ${III_GC_RUNTIME_HOST_FILE:-}
+      III_GC_RUNTIME_HOST_ERROR: ${III_GC_RUNTIME_HOST_ERROR:-}
     restart: unless-stopped
 
   frontend:

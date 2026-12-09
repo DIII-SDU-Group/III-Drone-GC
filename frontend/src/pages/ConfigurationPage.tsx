@@ -152,7 +152,7 @@ export function ConfigurationPage({
           </div>
           <div>
             <dt>Configuration server</dt>
-            <dd>{manifest.status?.configuration_server_available ? "available" : "unavailable"}</dd>
+            <dd>{manifest.status?.configuration_server_available ? "available" : "unavailable (III is shut down, or the server is starting)"}</dd>
           </div>
           <div>
             <dt>Pending edits</dt>
@@ -185,8 +185,11 @@ export function ConfigurationPage({
         </dl>
         {manifest.status?.pending_restart ? (
           <div className="control-callout">
-            <strong>Pending next cold restart</strong>
+            <strong>Pending until III restarts</strong>
             <p>{pendingBootSummary(manifest)}</p>
+            <p className="control-hint">
+              Boot-only values are read when III boots: Apply pending constants on the Runtime page restarts III cold and confirms them.
+            </p>
             <button type="button" onClick={onOpenRuntime}>Open Runtime</button>
           </div>
         ) : null}
@@ -695,6 +698,8 @@ function commandResponseToResult(response: CommandResponse, successMessage?: str
     id: response.request_id,
     severity: response.accepted ? "success" : "danger",
     title: response.accepted ? "Command accepted" : "Command rejected",
+    // An accepted Apply's message says which values are live now and which are
+    // saved for a node that is not running (the stack is stopped).
     message: response.rejection?.message ?? response.message ?? successMessage ?? response.command_id,
     timestamp: response.timestamp,
   };

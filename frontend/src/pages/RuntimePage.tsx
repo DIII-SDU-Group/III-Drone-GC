@@ -188,7 +188,7 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
           <span>{pendingConstantNames.length} pending</span>
         </div>
         <p className="control-hint">
-          Restarts every managed III node except the configuration server, then confirms persisted constant values are active.
+          Boot-only values are read only when a process starts, so this restarts III cold (shutdown and boot, the open flight continues, then start; the configuration server restarts with its journal intact), then confirms the persisted constant values are active. The stack runs afterwards, also when it was stopped.
         </p>
         {pendingConstantNames.length > 0 ? <p>{pendingConstantNames.join(", ")}</p> : null}
         <PressAndHoldButton

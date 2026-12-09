@@ -120,6 +120,28 @@ describe("RuntimePage", () => {
     expect(screen.getByRole("checkbox", { name: "Cold restart" })).toBeDisabled();
   });
 
+  it("applies pending constants with a cold restart of III, also with the stack stopped", async () => {
+    vi.useFakeTimers();
+    const base = state();
+    const stopped = state({
+      domains: {
+        ...base.domains,
+        system: { ...base.domains.system, active: false },
+        configuration: {
+          source_availability: "available", freshness: "fresh",
+          latest: { manifest: { status: { pending_restart: true, pending_constant_names: ["/control/immutable_name"] }, nodes: [] } },
+        },
+      },
+    });
+    const dispatch = vi.fn((commandId: string) => response(commandId));
+    render(<RuntimePage state={stopped} dispatchCommand={dispatch} />);
+    expect(screen.getByText(/restarts III cold/)).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Apply pending constants" });
+    expect(button).not.toHaveAccessibleDescription();
+    await hold(button);
+    expect(dispatch.mock.calls.some(([commandId]) => commandId === "runtime.parameter_cold_restart")).toBe(true);
+  });
+
   it("disables restart and start while the flight controller reboots", () => {
     const base = state();
     const rebooting = state({

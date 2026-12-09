@@ -150,6 +150,18 @@ describe("ConfigurationPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("says which applied values wait for their node because the stack is stopped", async () => {
+    const summary = "1 saved and taken when their node starts (no running node declares /control/gains/p)";
+    const dispatchCommand = vi.fn().mockResolvedValue({ ...accepted(), message: summary });
+    render(<ConfigurationPage state={state()} dispatchCommand={dispatchCommand} />);
+    const row = screen.getByText("/control/gains/p").closest("tr") as HTMLElement;
+
+    fireEvent.change(within(row).getByLabelText("/control/gains/p"), { target: { value: "2.5" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(summary);
+  });
+
   it("validates staged edits and supports batch reset", () => {
     render(<ConfigurationPage state={state()} dispatchCommand={vi.fn()} />);
     const row = screen.getByText("/control/gains/p").closest("tr");
@@ -313,7 +325,8 @@ describe("ConfigurationPage", () => {
       />,
     );
 
-    expect(screen.getAllByText("Pending next cold restart").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Pending until III restarts").length).toBeGreaterThan(0);
+    expect(screen.getByText(/read when III boots: Apply pending constants on the Runtime page restarts III cold/)).toBeInTheDocument();
     expect(screen.getByText(/active map → next odom/)).toBeInTheDocument();
     expect(screen.getAllByText("/control/static_frame").length).toBeGreaterThan(0);
     expect(screen.getByText("odom")).toBeInTheDocument();

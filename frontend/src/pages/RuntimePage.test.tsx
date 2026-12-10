@@ -96,6 +96,37 @@ describe("RuntimePage", () => {
     expect(screen.getByText("node-11")).toBeInTheDocument();
   });
 
+  it("fills the inventory and keeps refreshing while the dispatcher changes on every state update", async () => {
+    // The field GUI's dispatcher got a new identity on every runtime state
+    // update: the inventory effect was torn down mid-refresh, its results
+    // were discarded and the tables stayed on "Loading..." for good.
+    vi.useFakeTimers();
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const calls: string[] = [];
+    const makeDispatch = () => vi.fn(async (commandId: string) => {
+      calls.push(commandId);
+      await gate;
+      return response(commandId);
+    });
+    const { rerender } = render(<RuntimePage state={state()} dispatchCommand={makeDispatch()} />);
+    expect(screen.getByText("Loading managed entities...")).toBeInTheDocument();
+    for (let update = 0; update < 3; update += 1) {
+      rerender(<RuntimePage state={state({ generated_at: `2026-05-27T18:00:0${update + 1}Z` })} dispatchCommand={makeDispatch()} />);
+    }
+    await act(async () => { release?.(); for (let index = 0; index < 10; index += 1) await Promise.resolve(); });
+    expect(screen.getByText("node-1")).toBeInTheDocument();
+    expect(screen.queryByText("Loading managed entities...")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading daemon services...")).not.toBeInTheDocument();
+    expect(screen.getByText("micro_ros_agent")).toBeInTheDocument();
+
+    // The auto refresh keeps running across further identity changes.
+    const before = calls.filter((id) => id === "runtime.list_entities").length;
+    rerender(<RuntimePage state={state({ generated_at: "2026-05-27T18:00:09Z" })} dispatchCommand={makeDispatch()} />);
+    await act(async () => { vi.advanceTimersByTime(5100); for (let index = 0; index < 10; index += 1) await Promise.resolve(); });
+    expect(calls.filter((id) => id === "runtime.list_entities").length).toBeGreaterThan(before);
+  });
+
   it("sends warm and cold whole-system restart explicitly", async () => {
     vi.useFakeTimers();
     const dispatch = vi.fn((commandId: string) => response(commandId));

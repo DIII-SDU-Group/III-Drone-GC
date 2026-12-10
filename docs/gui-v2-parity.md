@@ -7,7 +7,8 @@ a request to keep legacy implementation details.
 Legacy sources:
 
 - `iii_drone_gc/gui.py`: current Tk GUI.
-- `iii_drone_gc/gui_original.py`: earlier Tk GUI retained for reference.
+- `iii_drone_gc/gui_original.py`: earlier Tk GUI, removed after this review
+  (it no longer imported); retrieve it from Git history if needed.
 - `iii_drone_gc/gc_node.py`: legacy ROS topic/service aggregation and command
   plumbing.
 
@@ -52,8 +53,8 @@ Coverage states:
 
 | Legacy GUI command/workflow | Legacy ROS/API path | GUI v2 mapping | Runtime command id / handler | Status |
 | --- | --- | --- | --- | --- |
-| Open gripper | `/payload/charger_gripper/gripper_command` | Payload page | `payload.gripper.open`, `PayloadCommandHandlers` | Covered |
-| Close gripper | `/payload/charger_gripper/gripper_command` | Payload page | `payload.gripper.close`, `PayloadCommandHandlers` | Covered |
+| Open gripper | `/payload/charger_gripper/gripper_command` (removed from the Tk GUI 2026-12-04: opening the magnetic gripper of a perched aircraft drops it) | Payload page; the operator's override (`operator_override`): sent whatever the PX4, board, mission or cable state, and the node logs what it overrode | `payload.gripper.open`, `PayloadCommandHandlers` | Covered |
+| Close gripper | `/payload/charger_gripper/gripper_command` | Payload page (with `operator_override`, also during a mission) | `payload.gripper.close`, `PayloadCommandHandlers` | Covered |
 | Start PL mapper | `/perception/pl_mapper/pl_mapper_command` | Perception page | `perception.pl_mapper.start`, `PerceptionCommandHandlers` | Covered |
 | Stop PL mapper | `/perception/pl_mapper/pl_mapper_command` | Perception page | `perception.pl_mapper.stop`, `PerceptionCommandHandlers` | Covered |
 | Pause PL mapper | `/perception/pl_mapper/pl_mapper_command` | Perception page | `perception.pl_mapper.pause`, `PerceptionCommandHandlers` | Covered |
@@ -102,7 +103,8 @@ No current Tk GUI diagnostic or command is silently dropped:
 
 Inspection workflow completeness is accepted only through
 [`gui-v2-real-profile-acceptance.md`](gui-v2-real-profile-acceptance.md) and the
-authoritative [`field-inspection-operations.md`](../../../docs/field-inspection-operations.md).
+authoritative workspace
+[`field-inspection-operations.md`](https://github.com/DIII-SDU-Group/III-Drone-ros2-ws/blob/main/docs/field-inspection-operations.md).
 
 ## Future Stream Metadata
 

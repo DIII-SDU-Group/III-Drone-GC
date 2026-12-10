@@ -63,8 +63,9 @@ def test_gc_proxy_allows_configured_frontend_origin():
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
 
 
-def test_real_gc_profile_requires_pinned_identity_and_explicit_cors(monkeypatch):
-    monkeypatch.setenv("III_GC_EXPECTED_PROFILE", "real")
+@pytest.mark.parametrize("profile", ["real", "opti_track"])
+def test_aircraft_gc_profile_requires_pinned_identity_and_explicit_cors(monkeypatch, profile):
+    monkeypatch.setenv("III_GC_EXPECTED_PROFILE", profile)
     monkeypatch.delenv("III_GC_EXPECTED_RUNTIME_ID", raising=False)
     monkeypatch.delenv("III_GC_EXPECTED_SYSTEM_ID", raising=False)
 
@@ -79,20 +80,24 @@ def test_real_gc_profile_requires_pinned_identity_and_explicit_cors(monkeypatch)
         GCProxySettings.from_env()
 
 
-def test_real_gc_profile_accepts_pinned_identity_and_explicit_cors(monkeypatch):
-    monkeypatch.setenv("III_GC_EXPECTED_PROFILE", "real")
+@pytest.mark.parametrize("profile", ["real", "opti_track"])
+def test_aircraft_gc_profile_accepts_pinned_identity_and_explicit_cors(monkeypatch, profile):
+    monkeypatch.setenv("III_GC_EXPECTED_PROFILE", profile)
     monkeypatch.setenv("III_GC_EXPECTED_RUNTIME_ID", "aircraft-7-runtime")
     monkeypatch.setenv("III_GC_EXPECTED_SYSTEM_ID", "aircraft-7")
     monkeypatch.setenv("III_GC_PROXY_CORS_ORIGINS", "http://127.0.0.1:5173")
 
     settings = GCProxySettings.from_env()
 
-    assert settings.expected_profile == "real"
+    assert settings.expected_profile == profile
     assert settings.expected_runtime_id == "aircraft-7-runtime"
     assert settings.expected_system_id == "aircraft-7"
 
 
 def test_runtime_request_timeout_is_configurable_and_positive(monkeypatch):
+    monkeypatch.delenv("III_GC_RUNTIME_REQUEST_TIMEOUT_SEC", raising=False)
+    assert GCProxySettings.from_env().runtime_request_timeout_s == 180.0
+
     monkeypatch.setenv("III_GC_RUNTIME_REQUEST_TIMEOUT_SEC", "45")
     assert GCProxySettings.from_env().runtime_request_timeout_s == 45.0
 
@@ -110,3 +115,24 @@ def test_v2_proxy_sources_have_no_runtime_or_ros_dependencies():
                 offenders.append(f"{source.relative_to(PACKAGE_ROOT)} imports {token}")
 
     assert offenders == []
+
+
+def test_gc_proxy_says_which_host_it_acts_on_and_where_it_came_from(monkeypatch):
+    from iii_drone_gc.v2_proxy.runtime_host import RuntimeHostState
+
+    monkeypatch.setenv("III_GC_RUNTIME_HOST", "10.42.0.15")
+    monkeypatch.setenv("III_GC_RUNTIME_HOST_SOURCE", "stored")
+    monkeypatch.setenv("III_GC_RUNTIME_HOST_FILE", "/home/op/.config/iii/host.json")
+    settings = GCProxySettings.from_env()
+    client = TestClient(create_app(settings))
+
+    host = client.get("/runtime/host").json()
+    assert host["host"] == "10.42.0.15" and host["source"] == "stored"
+    assert host["description"] == "10.42.0.15 (stored host, /home/op/.config/iii/host.json)"
+    assert client.get("/identity").json()["runtime_host"]["host"] == "10.42.0.15"
+
+    none = TestClient(create_app(GCProxySettings(runtime_host=RuntimeHostState.from_env({}))))
+    state = none.get("/runtime/host").json()
+    assert state["host"] is None and state["source"] == "none"
+    assert "No host is set" in state["description"] and "iii host set <host>" in state["description"]
+    assert state["base_url"] == "http://127.0.0.1:8765"

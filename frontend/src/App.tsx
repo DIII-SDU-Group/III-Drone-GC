@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { type RuntimeIdentity } from "./api/contracts";
-import { createPendingCommandTracker, createRuntimeCommandDispatcher, preventPendingCommandDuplicates, requireAuthoritativeRuntimeState } from "./api/commands";
+import {
+  createPendingCommandTracker,
+  createRuntimeCommandDispatcher,
+  preventPendingCommandDuplicates,
+  requireAuthoritativeRuntimeState,
+  type RuntimeCommandDispatcher,
+} from "./api/commands";
+import { createFlightDataClient } from "./api/flightData";
 import { createRuntimeLogsClient } from "./api/logs";
 import { configuredProxyUrl, fetchProxyHealth } from "./api/runtimeProxy";
 import type { WebSocketMessage } from "./generated/contracts";
 import { AppShell } from "./layout";
+import { LiveStreamStalledBanner } from "./layout/LiveStreamBanner";
 import { SessionGate } from "./session/SessionGate";
 import { initialRuntimeStoreState, runtimeStoreReducer } from "./state";
 
@@ -26,18 +34,35 @@ export function App() {
     () => createRuntimeCommandDispatcher(proxyUrl, () => sessionToken),
     [proxyUrl, sessionToken],
   );
-  const commandDispatcher = useMemo(
-    () => requireAuthoritativeRuntimeState(
-      preventPendingCommandDuplicates(baseCommandDispatcher, () => runtimeState.command_results, pendingCommandTracker),
+  // One dispatcher identity for the app's lifetime: it reads the latest runtime
+  // state and session dispatcher when a command is sent, so pages that refresh
+  // in an effect keyed on it (the Runtime page's inventory) are not torn down
+  // and their in-flight refresh discarded on every runtime state update.
+  const latestRef = useRef({ runtimeState, baseCommandDispatcher });
+  useLayoutEffect(() => {
+    latestRef.current = { runtimeState, baseCommandDispatcher };
+  }, [runtimeState, baseCommandDispatcher]);
+  const commandDispatcher = useCallback<RuntimeCommandDispatcher>(
+    (commandId, parameters) => requireAuthoritativeRuntimeState(
+      preventPendingCommandDuplicates(
+        latestRef.current.baseCommandDispatcher,
+        () => latestRef.current.runtimeState.command_results,
+        pendingCommandTracker,
+      ),
       () => ({
-        allowed: runtimeState.connection.connected && !runtimeState.connection.commands_disabled_reason,
-        reason: runtimeState.connection.commands_disabled_reason,
+        allowed: latestRef.current.runtimeState.connection.connected
+          && !latestRef.current.runtimeState.connection.commands_disabled_reason,
+        reason: latestRef.current.runtimeState.connection.commands_disabled_reason,
       }),
-    ),
-    [baseCommandDispatcher, pendingCommandTracker, runtimeState],
+    )(commandId, parameters),
+    [pendingCommandTracker],
   );
   const logsClient = useMemo(
     () => createRuntimeLogsClient(proxyUrl, () => sessionToken),
+    [proxyUrl, sessionToken],
+  );
+  const flightDataClient = useMemo(
+    () => createFlightDataClient(proxyUrl, () => sessionToken),
     [proxyUrl, sessionToken],
   );
   const handleRuntimeConnected = useCallback(() => {
@@ -48,6 +73,9 @@ export function App() {
   }, []);
   const handleRuntimeMessage = useCallback((message: WebSocketMessage) => {
     dispatchRuntimeState({ type: "websocket_message", message });
+  }, []);
+  const handleRuntimeStalled = useCallback((silenceMs: number) => {
+    dispatchRuntimeState({ type: "stream_stalled", silence_ms: silenceMs });
   }, []);
   const handleGlobalHold = useCallback(
     () => commandDispatcher("px4.hold"),
@@ -99,13 +127,16 @@ export function App() {
           onRuntimeConnected={handleRuntimeConnected}
           onRuntimeDisconnected={handleRuntimeDisconnected}
           onRuntimeMessage={handleRuntimeMessage}
+          onRuntimeStalled={handleRuntimeStalled}
         />
+        {authenticated ? <LiveStreamStalledBanner connection={runtimeState.connection} /> : null}
         {authenticated ? (
           <AppShell
             state={runtimeState}
             mapState={runtimeState.domains.map}
             dispatchCommand={commandDispatcher}
             logsClient={logsClient}
+            flightDataClient={flightDataClient}
             onHold={handleGlobalHold}
             onCancelOperation={handleGlobalOperationCancel}
           />

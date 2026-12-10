@@ -10,33 +10,57 @@ vi.mock("./session/SessionGate", () => ({
     onSessionTokenChange: (token: string | null) => void;
     onRuntimeMessage: (message: WebSocketMessage) => void;
   }) => (
-    <button
-      type="button"
-      onClick={() => {
-        onSessionTokenChange("session-token");
-        onAuthenticatedChange(true);
-        onRuntimeMessage({
-          message_type: "snapshot",
-          message_id: "test-snapshot",
-          payload: { generated_at: "2026-08-13T00:00:00Z" },
-        });
-      }}
-    >
-      Authenticate test session
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          onSessionTokenChange("session-token");
+          onAuthenticatedChange(true);
+          onRuntimeMessage({
+            message_type: "snapshot",
+            message_id: "test-snapshot",
+            payload: { generated_at: "2026-08-13T00:00:00Z" },
+          });
+        }}
+      >
+        Authenticate test session
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          for (let update = 1; update <= 3; update += 1) {
+            onRuntimeMessage({
+              message_type: "snapshot",
+              message_id: `test-update-${update}`,
+              payload: { generated_at: `2026-08-13T00:00:0${update}Z` },
+            });
+          }
+        }}
+      >
+        Send runtime updates
+      </button>
+    </>
   ),
 }));
 
+const shellDispatchers: unknown[] = [];
+
 vi.mock("./layout", () => ({
-  AppShell: ({ onHold, onCancelOperation }: {
+  AppShell: ({ onHold, onCancelOperation, dispatchCommand, state }: {
     onHold: () => Promise<unknown>;
     onCancelOperation: () => Promise<unknown>;
-  }) => (
-    <div>
-      <button type="button" onClick={() => void onHold()}>Test global Hold</button>
-      <button type="button" onClick={() => void onCancelOperation()}>Test global Cancel</button>
-    </div>
-  ),
+    dispatchCommand: unknown;
+    state: { generated_at?: string };
+  }) => {
+    shellDispatchers.push(dispatchCommand);
+    return (
+      <div>
+        <span data-testid="generated-at">{state.generated_at ?? ""}</span>
+        <button type="button" onClick={() => void onHold()}>Test global Hold</button>
+        <button type="button" onClick={() => void onCancelOperation()}>Test global Cancel</button>
+      </div>
+    );
+  },
 }));
 
 import { App } from "./App";
@@ -79,5 +103,22 @@ describe("App global command wiring", () => {
         "custom_operation.cancel",
       ]);
     });
+  });
+
+  it("keeps one command dispatcher across runtime state updates", async () => {
+    // Pages refresh in effects keyed on the dispatcher (the Runtime page's
+    // inventory); a new identity per state update tore them down mid-refresh.
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Authenticate test session" }));
+    await screen.findByRole("button", { name: "Test global Hold" });
+    const before = shellDispatchers.length;
+    const dispatcher = shellDispatchers[before - 1];
+
+    fireEvent.click(screen.getByRole("button", { name: "Send runtime updates" }));
+
+    await waitFor(() => expect(screen.getByTestId("generated-at")).toHaveTextContent("2026-08-13T00:00:03Z"));
+    const after = shellDispatchers.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((value) => value === dispatcher)).toBe(true);
   });
 });

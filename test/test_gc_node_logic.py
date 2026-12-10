@@ -63,6 +63,7 @@ for name, value in {
     "Target": _StubMessage,
     "StringStamped": _StubMessage,
     "Powerline": _StubMessage,
+    "SingleLine": _StubMessage,
     "ChargerOperatingMode": _StubMessage,
     "ChargerStatus": _StubMessage,
     "GripperStatus": _StubGripperStatus,
@@ -74,7 +75,6 @@ for name in [
     "GripperCommand",
     "PLMapperCommand",
     "UpdatePowerlineOverview",
-    "OverrideMissionSpecification",
     "GetParameterYaml",
     "GetDeclaredParameters",
     "SaveParameters",
@@ -271,46 +271,85 @@ def test_powerline_callback_extracts_ids_points_and_first_orientation():
     assert node.powerline_quat_ == [0.9, 0.1, 0.2, 0.3]
 
 
+def test_legacy_gc_has_no_open_gripper_command():
+    # Opening the magnetic gripper of an aircraft perched on a cable drops it:
+    # the legacy GUI sends Close only (Open goes through the onboard gate).
+    assert not hasattr(IIIGCNode, "send_open_gripper_command")
+    assert hasattr(IIIGCNode, "send_close_gripper_command")
+    gui_source = (PACKAGE_ROOT / "iii_drone_gc" / "gui.py").read_text(encoding="utf-8")
+    node_source = (PACKAGE_ROOT / "iii_drone_gc" / "gc_node.py").read_text(encoding="utf-8")
+    assert "open_gripper" not in gui_source
+    assert "GRIPPER_COMMAND_OPEN" not in node_source
+
+
 def test_gripper_command_marks_action_cancelled_when_service_is_unavailable():
     node = _make_node()
     node.gripper_command_srv_client = _FakeServiceClient(available=False)
 
-    node.send_open_gripper_command()
+    node.send_close_gripper_command()
 
-    assert node.get_action_status() == ("OpenGripper", "Cancelled")
+    assert node.get_action_status() == ("CloseGripper", "Cancelled")
 
 
 def test_gripper_command_sends_request_and_registers_response_callback():
     from iii_drone_gc import gc_node as gc_node_module
 
-    gc_node_module.GripperCommand.Request.GRIPPER_COMMAND_OPEN = 1
+    gc_node_module.GripperCommand.Request.GRIPPER_COMMAND_CLOSE = 1
     node = _make_node()
     node.gripper_command_srv_client = _FakeServiceClient(available=True)
 
-    node.send_open_gripper_command()
+    node.send_close_gripper_command()
 
     assert len(node.gripper_command_srv_client.requests) == 1
     assert node.gripper_command_srv_client.requests[0].gripper_command == 1
     assert node.gripper_command_srv_client.future.callback == node.gripper_command_response_callback
-    assert node.get_action_status() == ("OpenGripper", "Waiting for reply")
+    assert node.get_action_status() == ("CloseGripper", "Waiting for reply")
 
 
 def test_gripper_command_response_callback_updates_action_status():
     from iii_drone_gc import gc_node as gc_node_module
 
-    gc_node_module.GripperCommand.Response.GRIPPER_COMMAND_RESPONSE_SUCCESS = 1
+    response_type = gc_node_module.GripperCommand.Response
+    response_type.GRIPPER_COMMAND_RESPONSE_SUCCESS = 0
+    response_type.GRIPPER_COMMAND_RESPONSE_INVALID_COMMAND = 1
+    response_type.GRIPPER_COMMAND_RESPONSE_ERROR = 2
+    response_type.GRIPPER_COMMAND_RESPONSE_TIMEOUT = 3
+    response_type.GRIPPER_COMMAND_RESPONSE_REFUSED = 4
     node = _make_node()
 
     node.gripper_command_response_callback(
-        _FakeFuture(_Message(gripper_command_response=1))
+        _FakeFuture(_Message(gripper_command_response=0, message=""))
     )
     assert node.get_action_status() == ("None", "Success")
 
     node.action_status = "Idle"
     node.gripper_command_response_callback(
-        _FakeFuture(_Message(gripper_command_response=0))
+        _FakeFuture(_Message(gripper_command_response=3))
     )
-    assert node.get_action_status() == ("None", "Cancelled")
+    assert node.get_action_status() == ("None", "TIMEOUT")
+
+
+def test_gripper_command_response_callback_shows_the_nodes_refusal_and_error():
+    from iii_drone_gc import gc_node as gc_node_module
+
+    response_type = gc_node_module.GripperCommand.Response
+    response_type.GRIPPER_COMMAND_RESPONSE_SUCCESS = 0
+    response_type.GRIPPER_COMMAND_RESPONSE_ERROR = 2
+    response_type.GRIPPER_COMMAND_RESPONSE_REFUSED = 4
+    node = _make_node()
+
+    node.gripper_command_response_callback(
+        _FakeFuture(_Message(gripper_command_response=4, message="OPEN refused: PX4 reports the aircraft disarmed"))
+    )
+    assert node.get_action_status() == ("None", "REFUSED: OPEN refused: PX4 reports the aircraft disarmed")
+
+    node.gripper_command_response_callback(
+        _FakeFuture(_Message(gripper_command_response=2, message="no fresh frame from the charger/gripper board"))
+    )
+    assert node.get_action_status() == ("None", "ERROR: no fresh frame from the charger/gripper board")
+
+    node.gripper_command_response_callback(_FakeFuture(_Message(gripper_command_response=9, message="")))
+    assert node.get_action_status() == ("None", "response 9")
 
 
 def test_pl_mapper_command_response_callback_marks_success_and_failure():
@@ -325,3 +364,10 @@ def test_pl_mapper_command_response_callback_marks_success_and_failure():
     node.action_status = "Idle"
     node.pl_mapper_command_response_callback(_FakeFuture(_Message(pl_mapper_ack=0)))
     assert node.get_action_status() == ("None", "Failed")
+
+
+def test_the_legacy_node_never_selects_a_mission_through_the_raw_executor_service():
+    """Mission selection goes through the Runtime API and its gates (D3)."""
+    node_source = (PACKAGE_ROOT / "iii_drone_gc" / "gc_node.py").read_text(encoding="utf-8")
+    assert "select_mission_catalog_entry" not in node_source
+    assert "SelectMissionCatalogEntry" not in node_source

@@ -8,7 +8,11 @@ import {
   type ToastMessage,
 } from "../components";
 import type { RuntimeCommandDispatcher } from "../api/commands";
-import type { CommandResponse } from "../generated/contracts";
+import { externalVisionRows } from "../format/externalVision";
+import { BodyAlignmentCalibration } from "./BodyAlignmentCalibration";
+import { Px4RebootSection } from "./Px4RebootStatus";
+import { runtimeProfile } from "../state/capabilities";
+import type { CommandResponse, ExternalVisionState } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
 
 const FLIGHT_COMMANDS = {
@@ -80,11 +84,9 @@ export function FlightPage({
             onConfirm={() => void runCommand(FLIGHT_COMMANDS.missionActivate, { mode_key: "inspection_demo" })}
             disabledReason={flightDisabledReason(state, FLIGHT_COMMANDS.missionActivate, showSourceDisagreementReasons)}
           />
-          <PressAndHoldButton
-            label="Activate custom operation"
-            className="flight-control-custom-operation"
-            onConfirm={() => void runCommand(FLIGHT_COMMANDS.customOperationActivate)}
-            disabledReason={flightDisabledReason(state, FLIGHT_COMMANDS.customOperationActivate, showSourceDisagreementReasons)}
+          <CustomOperationActivateButton
+            state={state}
+            onActivate={() => void runCommand(FLIGHT_COMMANDS.customOperationActivate)}
           />
         </div>
       </section>
@@ -118,6 +120,20 @@ export function FlightPage({
           </div>
         </dl>
       </section>
+
+      <Px4RebootSection flightData={state.domains.flight_data} />
+
+      {state.domains.vehicle?.external_vision ? <ExternalVision vision={state.domains.vehicle.external_vision} /> : null}
+
+      {runtimeProfile(state) === "opti_track" && state.domains.vehicle?.external_vision?.calibration ? (
+        <BodyAlignmentCalibration
+          calibration={state.domains.vehicle.external_vision.calibration}
+          forwarding={state.domains.vehicle.external_vision.relay_forwarding}
+          commandsDisabledReason={state.connection.commands_disabled_reason ?? undefined}
+          runCommand={(commandId) => void runCommand(commandId)}
+          notify={(toast) => setToasts((current) => [...current, toast])}
+        />
+      ) : null}
 
       <section className="workflow-section source-drilldown">
         <h3>MAVSDK and ROS/uXRCE Sources</h3>
@@ -161,6 +177,51 @@ export function FlightPage({
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
+export const CUSTOM_OPERATION_ACTIVATE_COMMAND = FLIGHT_COMMANDS.customOperationActivate;
+
+// The one Custom Operation activation control, on the Flight page and in the
+// Custom operations window: press-and-hold, the runtime's activation command
+// (no parameters), and the same disabled reasons (the runtime's command
+// permissions, then the local fail-closed checks).
+export function CustomOperationActivateButton({
+  state,
+  onActivate,
+  showReason = false,
+}: {
+  state: RuntimeStoreState;
+  onActivate: () => void;
+  // Also spell out why activation is unavailable under the control.
+  showReason?: boolean;
+}) {
+  const showSourceDisagreementReasons = useSustainedSourceDisagreement(state, DISAGREEMENT_DISPLAY_DELAY_MS);
+  const disabledReason = customOperationActivationDisabledReason(state, showSourceDisagreementReasons);
+  const button = (
+    <PressAndHoldButton
+      label="Activate custom operation"
+      className="flight-control-custom-operation"
+      onConfirm={onActivate}
+      disabledReason={disabledReason}
+    />
+  );
+  if (!showReason) {
+    return button;
+  }
+  return (
+    <div className="custom-operation-activation">
+      {button}
+      {disabledReason ? <p className="control-reason">Activation unavailable: {disabledReason}</p> : null}
+    </div>
+  );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function customOperationActivationDisabledReason(state: RuntimeStoreState, showSourceDisagreementReasons = true): string | undefined {
+  return flightDisabledReason(state, FLIGHT_COMMANDS.customOperationActivate, showSourceDisagreementReasons);
+}
+
+// Shared by the global safety controls; a non-component export intentionally makes this a full-refresh boundary.
+// eslint-disable-next-line react-refresh/only-export-components
 export function flightDisabledReason(state: RuntimeStoreState, commandId: string, showSourceDisagreementReasons = true): string | undefined {
   if (state.connection.commands_disabled_reason) {
     return state.connection.commands_disabled_reason;
@@ -288,6 +349,23 @@ function systemRunningReasons(state: RuntimeStoreState): string[] {
     return [];
   }
   return ["system is not running"];
+}
+
+function ExternalVision({ vision }: { vision: ExternalVisionState }) {
+  return (
+    <section className="workflow-section" aria-label="External vision">
+      <div className="workflow-section__heading"><h3>External Vision</h3><span>{vision.ready ? "ready" : "not ready"}</span></div>
+      <dl className="status-list">
+        {externalVisionRows(vision).map((row) => (
+          <div key={row.label}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {vision.degraded_reason ? <p className="control-reason">{vision.degraded_reason}</p> : null}
+    </section>
+  );
 }
 
 function SourceBlock({ title, value }: { title: string; value: unknown }) {

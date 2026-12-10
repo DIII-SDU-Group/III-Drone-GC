@@ -1,6 +1,9 @@
 import { MapView } from "../components";
+import { externalVisionRows, externalVisionStatus } from "../format/externalVision";
+import { cableHoldText, gripperView } from "../format/gripper";
+import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
 import type { MapState } from "../generated/contracts";
-import type { RuntimeStoreState } from "../state";
+import { profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
 
 export type DashboardProps = {
   state: RuntimeStoreState;
@@ -68,7 +71,7 @@ export function Dashboard({ state, mapState = null }: DashboardProps) {
 
 type Category = {
   title: string;
-  status: "fresh" | "stale" | "degraded" | "missing" | "events";
+  status: "fresh" | "stale" | "degraded" | "missing" | "events" | "rebooting";
   rows: Array<{ label: string; value: string }>;
 };
 
@@ -84,9 +87,17 @@ function dashboardCategories(
   const powerline = state.domains.powerline;
   const payload = state.domains.payload;
   const configuration = state.domains.configuration;
-  const rosbag = state.domains.rosbag;
+  const flightData = state.domains.flight_data;
+  // A profile without perception or payload (opti_track) has nothing to show
+  // there; an aircraft positioning from motion capture shows that instead.
+  const perceptionAbsent = Boolean(profileSurfaceUnavailableReason(state, "perception"));
+  const payloadAbsent = Boolean(profileSurfaceUnavailableReason(state, "payload"));
+  const vision = vehicle?.external_vision;
+  // A planned flight controller reboot: the vehicle's lost link is expected.
+  const reboot = px4Reboot(flightData);
+  const gripper = gripperView(payload);
 
-  return [
+  const categories: Array<Category | null> = [
     {
       title: "Runtime",
       status: domainStatus(system),
@@ -98,11 +109,12 @@ function dashboardCategories(
     },
     {
       title: "Vehicle",
-      status: domainStatus(vehicle),
+      status: px4RebootPlanned(flightData) ? "rebooting" : domainStatus(vehicle),
       rows: [
         { label: "Armed", value: boolText(vehicle?.armed) },
         { label: "Air", value: vehicle?.in_air ? "in air" : "ground" },
         { label: "Mode", value: vehicle?.nav_state ?? vehicle?.flight_mode ?? "unknown" },
+        ...(reboot ? [{ label: "PX4 reboot", value: px4RebootSummary(reboot) }] : []),
       ],
     },
     {
@@ -122,7 +134,16 @@ function dashboardCategories(
         { label: "Type", value: operation?.active_operation_type ?? "none" },
       ],
     },
-    {
+    vision
+      ? {
+          title: "External Vision",
+          status: externalVisionStatus(vision),
+          rows: externalVisionRows(vision).filter((row) =>
+            ["Pose relay", "Input rate", "PX4 vision fusion", "EKF origin"].includes(row.label),
+          ),
+        }
+      : null,
+    perceptionAbsent ? null : {
       title: "Perception and Powerline",
       status: degradedStatus([perception, powerline]),
       rows: [
@@ -132,22 +153,23 @@ function dashboardCategories(
         { label: "Live perception", value: powerline?.live_perception_status ?? "unknown" },
       ],
     },
-    {
+    payloadAbsent ? null : {
       title: "Payload",
       status: domainStatus(payload),
       rows: [
-        { label: "Gripper", value: payload?.gripper_status ?? "unknown" },
+        { label: "Gripper", value: gripper.label },
         { label: "Charger", value: payload?.charger_status ?? "unknown" },
         { label: "Battery", value: payload?.battery_voltage != null ? `${payload.battery_voltage} V` : "unknown" },
+        ...(gripper.cableHoldReason ? [{ label: "Cable hold", value: cableHoldText(gripper) }] : []),
       ],
     },
     {
-      title: "Rosbag",
-      status: domainStatus(rosbag),
+      title: "Flight data",
+      status: domainStatus(flightData),
       rows: [
-        { label: "Recording", value: rosbag?.recording ? "yes" : "no" },
-        { label: "Owner", value: rosbag?.owner ?? "unknown" },
-        { label: "Size", value: rosbag?.size_bytes != null ? `${rosbag.size_bytes} bytes` : "unknown" },
+        { label: "Flight", value: flightData?.flight?.id ?? "none" },
+        { label: "Recording", value: flightData?.recording?.active ? "yes" : "no" },
+        { label: "PX4 log", value: flightData?.px4_log?.blocking ? "downloading (blocking)" : flightData?.px4_log?.state ?? "unknown" },
       ],
     },
     {
@@ -159,7 +181,7 @@ function dashboardCategories(
         { label: "Badge", value: configBadge(configuration) },
       ],
     },
-    {
+    perceptionAbsent ? null : {
       title: "Map and Geometry",
       status: degradedStatus([powerline, perception]),
       rows: [
@@ -169,6 +191,7 @@ function dashboardCategories(
       ],
     },
   ];
+  return categories.filter((category): category is Category => category !== null);
 }
 
 function domainStatus(domain?: { freshness?: string; source_availability?: string; degraded_reason?: string | null }) {

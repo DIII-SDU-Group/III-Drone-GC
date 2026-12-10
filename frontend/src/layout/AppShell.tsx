@@ -1,10 +1,10 @@
 import {
   Activity,
-  BatteryCharging,
   Boxes,
   Database,
   Gauge,
   LayoutDashboard,
+  Magnet,
   Map,
   Route,
   Package,
@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import {
   CriticalWarningBanner,
@@ -26,11 +26,13 @@ import {
   type ToastMessage,
 } from "../components";
 import type { RuntimeCommandDispatcher } from "../api/commands";
+import type { FlightDataClient } from "../api/flightData";
 import type { RuntimeLogsClient } from "../api/logs";
 import type { CommandResponse, CommandResultMessage, MapState } from "../generated/contracts";
 import {
   ConfigurationPage,
   Dashboard,
+  FlightDataPage,
   FlightPage,
   LogsPage,
   MapPage,
@@ -38,26 +40,21 @@ import {
   OperationsPage,
   PayloadPage,
   PerceptionPage,
-  RosbagsPage,
   RuntimePage,
 } from "../pages";
 import { flightDisabledReason } from "../pages/FlightPage";
 import { operationCancelDisabledReason } from "../pages/OperationsPage";
-import { initialRuntimeStoreState, type RuntimeStoreState } from "../state";
-import { formatBytes } from "../format/bytes";
+import { initialRuntimeStoreState, profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
+import { flightDataStatusSummary, px4LogBlocking, storageWarning } from "../format/flightData";
+import { gripperStateLabel } from "../format/gripper";
+import { Px4LogDownloadBanner, StorageWarningBanner } from "../pages/FlightDataPage";
+import { Px4RebootBanner } from "../pages/Px4RebootStatus";
+import { LifecycleProgressBanner } from "../pages/LifecycleProgress";
+import { px4Reboot, px4RebootPlanned, px4RebootSummary } from "../format/px4Reboot";
+import { MissionHeader } from "./MissionHeader";
+import { canonicalizeLocation, pageFromLocation, pushPage, type AppPage } from "./routes";
 
-export type AppPage =
-  | "mission"
-  | "dashboard"
-  | "runtime"
-  | "flight"
-  | "operations"
-  | "payload"
-  | "perception"
-  | "configuration"
-  | "rosbags"
-  | "logs"
-  | "map";
+export type { AppPage };
 
 export type AppShellProps = {
   state?: RuntimeStoreState;
@@ -66,6 +63,7 @@ export type AppShellProps = {
   onHold: () => Promise<CommandResponse>;
   onCancelOperation: () => Promise<CommandResponse>;
   logsClient?: RuntimeLogsClient;
+  flightDataClient?: FlightDataClient;
 };
 
 const pages: Array<{ id: AppPage; label: string; icon: typeof LayoutDashboard }> = [
@@ -74,7 +72,7 @@ const pages: Array<{ id: AppPage; label: string; icon: typeof LayoutDashboard }>
   { id: "payload", label: "Payload", icon: Package },
   { id: "perception", label: "Perception", icon: RadioTower },
   { id: "configuration", label: "Configuration", icon: SlidersHorizontal },
-  { id: "rosbags", label: "Rosbags", icon: Database },
+  { id: "flight-data", label: "Flight data", icon: Database },
   { id: "logs", label: "Logs", icon: ScrollText },
   { id: "map", label: "Map", icon: Map },
   { id: "flight", label: "Flight", icon: Plane },
@@ -89,8 +87,10 @@ export function AppShell({
   onHold,
   onCancelOperation,
   logsClient,
+  flightDataClient,
 }: AppShellProps) {
-  const [activePage, setActivePage] = useState<AppPage>("dashboard");
+  // The page is the URL's: a reload stays on it, back and forward move between pages.
+  const [activePage, setActivePage] = useState<AppPage>(pageFromLocation);
   const [configurationHasPendingEdits, setConfigurationHasPendingEdits] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<AppPage | null>(null);
   const [configurationDiscardToken, setConfigurationDiscardToken] = useState(0);
@@ -109,13 +109,59 @@ export function AppShell({
     setAcknowledgedAlerts(next);
   }
 
+  function leavingConfigurationWithEdits(page: AppPage): boolean {
+    return activePage === "configuration" && page !== "configuration" && configurationHasPendingEdits;
+  }
+
+  function showPage(page: AppPage) {
+    pushPage(page);
+    setActivePage(page);
+  }
+
   function requestPageChange(page: AppPage) {
-    if (activePage === "configuration" && page !== "configuration" && configurationHasPendingEdits) {
+    if (leavingConfigurationWithEdits(page)) {
       setPendingNavigation(page);
       return;
     }
-    setActivePage(page);
+    showPage(page);
   }
+
+  // Back or forward: the browser has already moved to the other page's URL.
+  // Leaving staged configuration edits asks first, on the configuration URL.
+  const handleHistoryNavigation = useEffectEvent(() => {
+    const page = pageFromLocation();
+    if (leavingConfigurationWithEdits(page)) {
+      pushPage("configuration");
+      setPendingNavigation(page);
+      return;
+    }
+    setPendingNavigation(null);
+    setActivePage(page);
+  });
+
+  useEffect(() => {
+    // An alias or unknown path shows its page under the page's own URL.
+    canonicalizeLocation(pageFromLocation());
+    const onPopState = () => handleHistoryNavigation();
+    globalThis.addEventListener?.("popstate", onPopState);
+    return () => globalThis.removeEventListener?.("popstate", onPopState);
+  }, []);
+
+  // A reload or a closed tab would drop staged configuration edits.
+  useEffect(() => {
+    if (!configurationHasPendingEdits) {
+      return undefined;
+    }
+    const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    globalThis.addEventListener?.("beforeunload", onBeforeUnload);
+    return () => globalThis.removeEventListener?.("beforeunload", onBeforeUnload);
+  }, [configurationHasPendingEdits]);
+
+  useEffect(() => {
+    if (globalThis.document) {
+      globalThis.document.title = `${currentPage.label} · III Drone Ground Control`;
+    }
+  }, [currentPage.label]);
 
   function discardConfigurationEditsAndNavigate() {
     const nextPage = pendingNavigation;
@@ -123,7 +169,7 @@ export function AppShell({
     setConfigurationHasPendingEdits(false);
     setPendingNavigation(null);
     if (nextPage) {
-      setActivePage(nextPage);
+      showPage(nextPage);
     }
   }
 
@@ -151,6 +197,7 @@ export function AppShell({
               key={page.id}
               type="button"
               className={page.id === activePage ? "nav-item nav-item--active" : "nav-item"}
+              aria-current={page.id === activePage ? "page" : undefined}
               onClick={() => requestPageChange(page.id)}
             >
               <Icon aria-hidden="true" size={18} />
@@ -173,6 +220,8 @@ export function AppShell({
             </div>
           ) : null}
         </div>
+        {/* The selected mission (drone state) and the mission status, on every page. */}
+        <MissionHeader state={state} onOpenMission={() => requestPageChange("mission")} />
         {activeAlert ? (
           <CriticalWarningBanner
             title={activeAlert.title}
@@ -181,6 +230,12 @@ export function AppShell({
             onAction={() => requestPageChange(activeAlert.page)}
             onAcknowledge={() => acknowledgeAlert(activeAlert.id)}
           />
+        ) : null}
+        {currentPage.id !== "flight-data" ? <Px4LogDownloadBanner flightData={state.domains.flight_data} /> : null}
+        {currentPage.id !== "flight-data" ? <StorageWarningBanner flightData={state.domains.flight_data} /> : null}
+        <Px4RebootBanner flightData={state.domains.flight_data} />
+        {currentPage.id !== "runtime" ? (
+          <LifecycleProgressBanner system={state.domains.system} onOpen={() => requestPageChange("runtime")} />
         ) : null}
         {pendingCommand ? (
           <section className="command-transition" role="status">
@@ -195,7 +250,7 @@ export function AppShell({
           <RuntimePage
             state={state}
             dispatchCommand={dispatchCommand}
-            onOpenLogs={() => setActivePage("logs")}
+            onOpenLogs={() => requestPageChange("logs")}
           />
         ) : null}
         {currentPage.id === "flight" ? <FlightPage state={state} dispatchCommand={dispatchCommand} /> : null}
@@ -211,7 +266,7 @@ export function AppShell({
             onOpenRuntime={() => requestPageChange("runtime")}
           />
         ) : null}
-        {currentPage.id === "rosbags" ? <RosbagsPage state={state} dispatchCommand={dispatchCommand} /> : null}
+        {currentPage.id === "flight-data" ? <FlightDataPage state={state} flightDataClient={flightDataClient} /> : null}
         {currentPage.id === "logs" ? <LogsPage state={state} authenticated={state.connection.connected} logsClient={logsClient} /> : null}
         {currentPage.id === "map" ? <MapPage mapState={mapState} /> : null}
         {currentPage.id !== "mission" && currentPage.id !== "dashboard" &&
@@ -221,7 +276,7 @@ export function AppShell({
         currentPage.id !== "payload" &&
         currentPage.id !== "perception" &&
         currentPage.id !== "configuration" &&
-        currentPage.id !== "rosbags" &&
+        currentPage.id !== "flight-data" &&
         currentPage.id !== "logs" &&
         currentPage.id !== "map" ? (
           <PlaceholderPage page={currentPage.id} />
@@ -261,6 +316,8 @@ export function AppShell({
   );
 }
 
+// Shared with shell-level controls; a non-component export intentionally makes this a full-refresh boundary.
+// eslint-disable-next-line react-refresh/only-export-components
 export function currentPendingCommand(state: RuntimeStoreState): CommandResultMessage | undefined {
   const requestIds = new Set<string>();
   const controlTransition = state.domains.control?.latest?.transition;
@@ -299,6 +356,9 @@ type StatusBarProps = {
 export function StatusBar({ state, configurationHasPendingEdits = false, onNavigate, onHold, onCancelOperation }: StatusBarProps) {
   const summary = useMemo(() => statusSummary(state, configurationHasPendingEdits), [configurationHasPendingEdits, state]);
   const operationActive = Boolean(state.domains.operation?.active_operation_id);
+  // The magnetic gripper's state (Open, Armed, Closed) during cable work; a
+  // profile without payload (opti_track) has none.
+  const payloadAvailable = !profileSurfaceUnavailableReason(state, "payload");
 
   return (
     <footer className="status-bar" aria-label="Global runtime status">
@@ -308,7 +368,13 @@ export function StatusBar({ state, configurationHasPendingEdits = false, onNavig
         value={summary.runtime}
         onClick={() => onNavigate("runtime")}
       />
-      <StatusButton icon={Gauge} label="PX4" value={summary.vehicle} onClick={() => onNavigate("flight")} />
+      <StatusButton
+        icon={Gauge}
+        label="PX4"
+        value={summary.vehicle}
+        onClick={() => onNavigate("flight")}
+        alert={px4Reboot(state.domains.flight_data)?.overdue === true}
+      />
       <StatusButton
         icon={Activity}
         label="Control"
@@ -333,11 +399,20 @@ export function StatusBar({ state, configurationHasPendingEdits = false, onNavig
         value={summary.configuration}
         onClick={() => onNavigate("configuration")}
       />
+      {payloadAvailable ? (
+        <StatusButton
+          icon={Magnet}
+          label="Gripper"
+          value={gripperStateLabel(state.domains.payload)}
+          onClick={() => onNavigate("payload")}
+        />
+      ) : null}
       <StatusButton
-        icon={BatteryCharging}
-        label="Rosbag"
-        value={summary.rosbag}
-        onClick={() => onNavigate("rosbags")}
+        icon={Database}
+        label="Flight data"
+        value={summary.flightData}
+        onClick={() => onNavigate("flight-data")}
+        alert={px4LogBlocking(state.domains.flight_data) || storageWarning(state.domains.flight_data)}
       />
       <StatusButton icon={XCircle} label="Health" value={summary.health} onClick={() => onNavigate("logs")} />
       <div className="status-actions">
@@ -363,11 +438,12 @@ type StatusButtonProps = {
   label: string;
   value: string;
   onClick: () => void;
+  alert?: boolean;
 };
 
-function StatusButton({ icon: Icon, label, value, onClick }: StatusButtonProps) {
+function StatusButton({ icon: Icon, label, value, onClick, alert = false }: StatusButtonProps) {
   return (
-    <button type="button" className="status-item" onClick={onClick}>
+    <button type="button" className={alert ? "status-item status-item--alert" : "status-item"} onClick={onClick}>
       <Icon aria-hidden="true" size={16} />
       <span>{label}</span>
       <strong>{value}</strong>
@@ -390,25 +466,29 @@ function statusSummary(state: RuntimeStoreState, configurationHasPendingEdits = 
   const operation = state.domains.operation;
   const mission = state.domains.mission;
   const configuration = state.domains.configuration;
-  const rosbag = state.domains.rosbag;
   const warningCount = state.events.filter((event) => event.severity === "warning" || event.severity === "critical")
     .length;
 
+  // A running flight controller reboot explains a stale PX4 state.
+  const reboot = px4Reboot(state.domains.flight_data);
+
   return {
-    runtime: state.connection.connected ? `${system?.api_state ?? "api"} / ${system?.daemon_state ?? "daemon"}` : "disconnected",
-    vehicle: [
-      batteryLabel(vehicle?.battery_remaining),
-      armedLabel(vehicle?.armed),
-      vehicle?.nav_state ?? vehicle?.flight_mode ?? "mode unknown",
-      vehicle?.freshness ?? "freshness unknown",
-    ].join(" / "),
+    runtime: state.connection.connected ? runtimeSummary(system, state.domains.flight_data) : "disconnected",
+    vehicle: reboot?.active
+      ? px4RebootSummary(reboot)
+      : [
+          batteryLabel(vehicle?.battery_remaining),
+          armedLabel(vehicle?.armed),
+          vehicle?.nav_state ?? vehicle?.flight_mode ?? "mode unknown",
+          vehicle?.freshness ?? "freshness unknown",
+        ].join(" / "),
     control: control?.owner ?? "unknown",
     mission: missionSummary(mission),
     operation: operation?.active_operation_id ?? operation?.status ?? "idle",
     configuration: configurationHasPendingEdits || configuration?.pending_edits
       ? "pending edits"
       : "unchanged",
-    rosbag: rosbagSummary(rosbag),
+    flightData: flightDataStatusSummary(state.domains.flight_data),
     health: warningCount > 0 ? `${warningCount} warning` : "nominal",
   };
 }
@@ -466,7 +546,7 @@ function operationalAlerts(state: RuntimeStoreState): OperationalAlert[] {
 function pageForCommand(commandId: string): AppPage {
   if (commandId.startsWith("mission.")) return "mission";
   if (commandId.startsWith("perception.") || commandId.startsWith("powerline.") || commandId.startsWith("pylon.")) return "perception";
-  if (commandId.startsWith("rosbag.")) return "rosbags";
+  if (commandId.startsWith("flight_data.")) return "flight-data";
   if (commandId.startsWith("configuration.")) return "configuration";
   if (commandId.startsWith("runtime.")) return "runtime";
   if (commandId.startsWith("custom_operation.")) return "operations";
@@ -483,7 +563,7 @@ function pageForEvent(domain?: string | null, commandId?: string | null): AppPag
     powerline: "perception",
     payload: "payload",
     configuration: "configuration",
-    rosbag: "rosbags",
+    flight_data: "flight-data",
     system: "runtime",
     vehicle: "flight",
     control: "flight",
@@ -514,25 +594,6 @@ function batteryLabel(remaining?: number | null): string {
   return `${Math.round(percent)}%`;
 }
 
-function rosbagSummary(rosbag: RuntimeStoreState["domains"]["rosbag"]): string {
-  if (!rosbag) return "unknown";
-  if (rosbag.recording_error) return `error: ${rosbag.recording_error}`;
-  if (!rosbag.recording) return `idle / ${formatBytes(rosbag.free_space_bytes, "space unknown")} free`;
-  return [
-    `REC ${rosbag.owner ?? "unknown"}`,
-    formatDuration(rosbag.duration_seconds),
-    formatBytes(rosbag.size_bytes, "space unknown"),
-    `${formatBytes(rosbag.free_space_bytes, "space unknown")} free`,
-  ].join(" / ");
-}
-
-function formatDuration(seconds?: number | null): string {
-  if (seconds === undefined || seconds === null) return "duration unknown";
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.floor(seconds % 60);
-  return `${minutes}:${String(remainder).padStart(2, "0")}`;
-}
-
 function missionSummary(mission: RuntimeStoreState["domains"]["mission"]): string {
   const activeMode = mission?.modes?.find((mode) => mode.active || mode.tree_running);
   const activeIntent = mission?.intents?.find((intent) =>
@@ -540,6 +601,17 @@ function missionSummary(mission: RuntimeStoreState["domains"]["mission"]): strin
   );
   const phase = activeMode?.display_name ?? mission?.mission_state ?? "inactive";
   return activeIntent ? `${phase} / ${activeIntent.label}: ${intentLifecycleLabel(activeIntent.lifecycle ?? "cleared")}` : phase;
+}
+
+function runtimeSummary(
+  system: RuntimeStoreState["domains"]["system"],
+  flightData: RuntimeStoreState["domains"]["flight_data"],
+): string {
+  const base = `${system?.api_state ?? "api"} / ${system?.daemon_state ?? "daemon"}`;
+  if (px4LogBlocking(flightData)) return `${base} / waiting for the PX4 log`;
+  if (px4Reboot(flightData)?.active) return `${base} / PX4 rebooting`;
+  if (system?.iii_state && system.iii_state !== "unknown") return `${base} / III ${system.iii_state}`;
+  return base;
 }
 
 function intentLifecycleLabel(value: string): string {
@@ -560,6 +632,7 @@ function pageModeLabel(page: AppPage, state: RuntimeStoreState): string {
         state.domains.system?.booted === true ? "booted" : "not booted"
       }`;
     case "flight":
+      if (px4Reboot(state.domains.flight_data)?.active) return px4RebootSummary(px4Reboot(state.domains.flight_data));
       return [
         armedLabel(state.domains.vehicle?.armed),
         airLabel(state.domains.vehicle?.in_air),
@@ -568,13 +641,14 @@ function pageModeLabel(page: AppPage, state: RuntimeStoreState): string {
     case "operations":
       return state.domains.operation?.active_operation_id ?? state.domains.operation?.status ?? "idle";
     case "payload":
-      return `Gripper: ${state.domains.payload?.gripper_status ?? "unknown"}`;
+      return `Gripper: ${gripperStateLabel(state.domains.payload)}`;
     case "perception":
       return state.domains.perception?.pl_mapper_state ?? state.domains.powerline?.live_perception_status ?? "perception unknown";
     case "configuration":
       return state.domains.configuration?.pending_edits ? "pending edits" : "clean";
-    case "rosbags":
-      return state.domains.rosbag?.recording ? "recording" : "idle";
+    case "flight-data":
+      if (px4LogBlocking(state.domains.flight_data)) return "PX4 log downloading";
+      return state.domains.flight_data?.recording?.active ? "recording" : "not recording";
     case "logs":
       return state.connection.connected ? "runtime logs" : "logs unavailable";
     case "map":
@@ -597,7 +671,23 @@ function airLabel(value: boolean | null | undefined): string {
 }
 
 function dashboardModeLabel(state: RuntimeStoreState): string {
-  const domains = Object.values(state.domains);
+  // Domains of surfaces the profile lacks are expectedly empty, not issues.
+  const absent = new Set<string>();
+  if (profileSurfaceUnavailableReason(state, "perception")) {
+    absent.add("perception");
+    absent.add("powerline");
+  }
+  if (profileSurfaceUnavailableReason(state, "payload")) {
+    absent.add("payload");
+  }
+  // The vehicle's stale state is the planned flight controller reboot's.
+  const rebooting = px4RebootPlanned(state.domains.flight_data);
+  if (rebooting) {
+    absent.add("vehicle");
+  }
+  const domains = Object.entries(state.domains)
+    .filter(([name]) => !absent.has(name))
+    .map(([, domain]) => domain);
   const issueCount = domains.filter(
     (domain) =>
       domain?.freshness === "stale" ||
@@ -606,10 +696,11 @@ function dashboardModeLabel(state: RuntimeStoreState): string {
       Boolean(domain?.degraded_reason) ||
       Boolean(domain?.error_reason),
   ).length;
-  if (issueCount > 0) {
-    return `${issueCount} ${issueCount === 1 ? "issue" : "issues"}`;
+  const issues = issueCount > 0 ? `${issueCount} ${issueCount === 1 ? "issue" : "issues"}` : null;
+  if (rebooting) {
+    return issues ? `PX4 rebooting / ${issues}` : "PX4 rebooting";
   }
-  return "Live status";
+  return issues ?? "Live status";
 }
 
 function title(page: AppPage): string {

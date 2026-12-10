@@ -54,7 +54,7 @@ describe("LogsPage", () => {
   it("is login-gated", () => {
     render(<LogsPage state={state(false)} authenticated={false} />);
 
-    expect(screen.getByText("Login required to access runtime logs.")).toBeInTheDocument();
+    expect(screen.getByText("Connect to a runtime to access its logs.")).toBeInTheDocument();
   });
 
   it("loads sources and REST history", async () => {
@@ -65,6 +65,19 @@ describe("LogsPage", () => {
     await waitFor(() => expect(screen.getByRole("log")).toHaveTextContent("[Daemon] daemon ready"));
     expect(logsClient.listSources).toHaveBeenCalled();
     expect(logsClient.tail).toHaveBeenCalledWith("daemon", 200);
+  });
+
+  it("shows the flight whose logs these are", async () => {
+    const withFlight = state();
+    withFlight.domains.system = {
+      log_session_id: "2026-12-01_14-15-02Z",
+      log_session_dir: "/home/iii/ws/flight-data/real/2026-12-01/2026-12-01_14-15-02Z/logs",
+    };
+    const { rerender } = render(<LogsPage state={withFlight} logsClient={client()} />);
+    const flight = await screen.findByText("2026-12-01_14-15-02Z");
+    expect(flight).toHaveAttribute("title", "/home/iii/ws/flight-data/real/2026-12-01/2026-12-01_14-15-02Z/logs");
+    rerender(<LogsPage state={state()} logsClient={client()} />);
+    expect(screen.getByText(/Flight:/)).toHaveTextContent("Flight: none found");
   });
 
   it("labels every line in all-logs view and filters history", async () => {

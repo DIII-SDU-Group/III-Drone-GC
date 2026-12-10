@@ -5,7 +5,7 @@ import { DEFAULT_MAP_LAYERS, type MapLayerSettings } from "./mapTypes";
 
 export function MapView({
   mapState,
-  projection = mapState?.active_projection ?? "powerline_orthogonal",
+  projection: requestedProjection = mapState?.active_projection ?? "powerline_orthogonal",
   layers = DEFAULT_MAP_LAYERS,
   compact = false,
   autoFit = true,
@@ -16,6 +16,9 @@ export function MapView({
   compact?: boolean;
   autoFit?: boolean;
 }) {
+  // Without a power line there is no power-line frame: show the top-down
+  // world x/y view instead of top-down positions under power-line labels.
+  const projection = effectiveProjection(mapState, requestedProjection);
   const projectionState = projectState(mapState, projection);
   const nextBounds = mapBounds(projectionState);
   const boundsSnapshotKey = `${projection}:${autoFit ? "auto" : "manual"}`;
@@ -51,7 +54,7 @@ export function MapView({
   return (
     <figure className={`${compact ? "map-view map-view--compact" : "map-view"}${mapState?.freshness === "stale" || staleSources.length ? " map-view--stale" : ""}`} data-projection={projection}>
       <svg viewBox={`0 0 ${view.width} ${view.height}`} role="img" aria-label={`${projection} map`}>
-        {projection === "powerline_orthogonal" ? <desc>Lateral offset and vertical offset in metres.</desc> : null}
+        <desc>{projection === "powerline_orthogonal" ? "Lateral offset and vertical offset in metres." : "Top-down position: x and y in the world frame, in metres."}</desc>
         <rect className="map-background" x={0} y={0} width={view.width} height={view.height} />
         <g className="map-grid">
           {[0.25, 0.5, 0.75].map((fraction) => (
@@ -61,7 +64,7 @@ export function MapView({
             <line key={`h-${fraction}`} x1={0} x2={view.width} y1={view.height * fraction} y2={view.height * fraction} />
           ))}
         </g>
-        {projection === "powerline_orthogonal" ? <MetricAxes bounds={bounds} view={view} /> : null}
+        <MetricAxes bounds={bounds} view={view} labels={AXIS_LABELS[projection]} />
         {storedConductors.flatMap((conductor, conductorIndex) =>
               (conductor.points ?? []).map((point, pointIndex) => (
                 <Marker
@@ -140,6 +143,22 @@ function formatBytes(value?: number | null): string {
 function MapText({ point, label, bounds, view }: { point: Point2D; label: string; bounds: Bounds; view: View }) {
   const [x, y] = project(point, bounds, view).split(",").map(Number);
   return <text className="map-endpoint-label" x={x + 9} y={y - 9}>{label}</text>;
+}
+
+const AXIS_LABELS: Record<MapProjection, { x: string; y: string }> = {
+  powerline_orthogonal: { x: "Lateral offset (m)", y: "Vertical offset (m)" },
+  // The Runtime's map frame: the world frame that fly-to "world" positions use.
+  top_down: { x: "World x (m)", y: "World y (m)" },
+};
+
+/** The power-line view needs a power-line frame; without one the map is top-down. */
+function effectiveProjection(mapState: MapState | null | undefined, requested: MapProjection): MapProjection {
+  if (requested !== "powerline_orthogonal") return requested;
+  return hasPowerlineFrame(mapState) ? requested : "top_down";
+}
+
+function hasPowerlineFrame(mapState: MapState | null | undefined): boolean {
+  return Boolean(mapState?.frame && mapState.frame.status !== "missing");
 }
 
 function projectState(mapState: MapState | null | undefined, projection: MapProjection): MapState | null | undefined {
@@ -280,7 +299,7 @@ function MapLabels({
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 type View = { width: number; height: number; padding: number };
 
-function MetricAxes({ bounds, view }: { bounds: Bounds; view: View }) {
+function MetricAxes({ bounds, view, labels }: { bounds: Bounds; view: View; labels: { x: string; y: string } }) {
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   const plotWidth = view.width - view.padding * 2;
   const plotHeight = view.height - view.padding * 2;
@@ -296,8 +315,8 @@ function MetricAxes({ bounds, view }: { bounds: Bounds; view: View }) {
         const value = bounds.minY + (bounds.maxY - bounds.minY) * fraction;
         return <g key={`y-${fraction}`}><line x1={view.padding - 5} x2={view.padding} y1={y} y2={y} /><text x={view.padding - 9} y={y + 4} textAnchor="end">{formatTick(value)}</text></g>;
       })}
-      <text className="map-axis-label" x={view.width / 2} y={view.height - 5} textAnchor="middle">Lateral offset (m)</text>
-      <text className="map-axis-label" x={12} y={view.height / 2} textAnchor="middle" transform={`rotate(-90 12 ${view.height / 2})`}>Vertical offset (m)</text>
+      <text className="map-axis-label" x={view.width / 2} y={view.height - 5} textAnchor="middle">{labels.x}</text>
+      <text className="map-axis-label" x={12} y={view.height / 2} textAnchor="middle" transform={`rotate(-90 12 ${view.height / 2})`}>{labels.y}</text>
     </g>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   DisabledControl,
@@ -82,12 +82,11 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       ? `${runningOperation?.title} is running; its steps are shown below.`
       : undefined;
   const gated = (reason?: string | null) => mutationBusyReason ?? reason ?? undefined;
-  // The inventory refresh calls the latest dispatcher through a ref: an effect
-  // keyed on the dispatcher was torn down whenever its identity changed, which
-  // discarded the in-flight refresh (tables stuck on "Loading...") and cleared
-  // the interval before it ever fired.
-  const dispatchRef = useRef(dispatchCommand);
-  dispatchRef.current = dispatchCommand;
+  // The inventory refresh calls the latest dispatcher through an effect event:
+  // an effect keyed on the dispatcher was torn down whenever its identity
+  // changed, which discarded the in-flight refresh (tables stuck on
+  // "Loading...") and cleared the interval before it ever fired.
+  const dispatchInventoryCommand = useEffectEvent((commandId: string) => dispatchCommand(commandId));
   useEffect(() => {
     if (readDisabledReason) {
       return undefined;
@@ -100,11 +99,10 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       inventoryRefreshInFlightRef.current = true;
       setInventoryLoading(true);
       try {
-        const dispatch = dispatchRef.current;
         const results = await Promise.allSettled([
-          dispatch(RUNTIME_COMMANDS.status),
-          dispatch(RUNTIME_COMMANDS.listEntities),
-          dispatch(RUNTIME_COMMANDS.listServices),
+          dispatchInventoryCommand(RUNTIME_COMMANDS.status),
+          dispatchInventoryCommand(RUNTIME_COMMANDS.listEntities),
+          dispatchInventoryCommand(RUNTIME_COMMANDS.listServices),
         ]);
         if (cancelled) {
           return;

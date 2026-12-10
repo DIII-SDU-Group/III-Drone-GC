@@ -81,12 +81,27 @@ describe("LogsPage", () => {
   });
 
   it("labels every line in all-logs view and filters history", async () => {
-    render(<LogsPage state={state()} logsClient={client()} />);
+    // The all-logs history arrives a little after the click, as from a real
+    // runtime: the wait below must hold until it is shown.
+    const lateAll = client({
+      tail: vi.fn((sourceId: string) =>
+        sourceId === "all"
+          ? new Promise<LogLine[]>((resolve) => setTimeout(() => resolve(linesBySource.all), 30))
+          : Promise.resolve(linesBySource[sourceId] ?? []),
+      ),
+    });
+    render(<LogsPage state={state()} logsClient={lateAll} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /All logs/ }));
 
-    await waitFor(() => expect(screen.getByRole("log")).toHaveTextContent("[Daemon] daemon ready"));
-    expect(screen.getByRole("log")).toHaveTextContent("[Runtime API] api ready");
+    // Until the all-logs history arrives the log still shows the Daemon
+    // source's own history, "[Daemon] daemon ready" included: wait for both
+    // lines of the all-logs view, not for the first one (that resolved on the
+    // stale Daemon view under load and then missed the Runtime API line).
+    await waitFor(() => {
+      expect(screen.getByRole("log")).toHaveTextContent("[Runtime API] api ready");
+      expect(screen.getByRole("log")).toHaveTextContent("[Daemon] daemon ready");
+    });
 
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "api" } });
 

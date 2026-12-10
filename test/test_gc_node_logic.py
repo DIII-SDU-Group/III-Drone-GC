@@ -21,6 +21,9 @@ for candidate in [
 interfaces_module = types.ModuleType("iii_drone_interfaces")
 interfaces_msg_module = types.ModuleType("iii_drone_interfaces.msg")
 interfaces_srv_module = types.ModuleType("iii_drone_interfaces.srv")
+gripper_interfaces_module = types.ModuleType("magnetic_charger_gripper_interfaces")
+gripper_msg_module = types.ModuleType("magnetic_charger_gripper_interfaces.msg")
+gripper_srv_module = types.ModuleType("magnetic_charger_gripper_interfaces.srv")
 
 
 class _StubMessage:
@@ -64,15 +67,19 @@ for name, value in {
     "StringStamped": _StubMessage,
     "Powerline": _StubMessage,
     "SingleLine": _StubMessage,
-    "ChargerOperatingMode": _StubMessage,
-    "ChargerStatus": _StubMessage,
-    "GripperStatus": _StubGripperStatus,
     "PLMapperCommand": _StubPLMapperCommandMsg,
 }.items():
     setattr(interfaces_msg_module, name, value)
 
+for name, value in {
+    "ChargerOperatingMode": _StubMessage,
+    "ChargerStatus": _StubMessage,
+    "GripperStatus": _StubGripperStatus,
+}.items():
+    setattr(gripper_msg_module, name, value)
+gripper_srv_module.GripperCommand = _StubService
+
 for name in [
-    "GripperCommand",
     "PLMapperCommand",
     "UpdatePowerlineOverview",
     "GetParameterYaml",
@@ -90,6 +97,11 @@ interfaces_module.srv = interfaces_srv_module
 sys.modules.setdefault("iii_drone_interfaces", interfaces_module)
 sys.modules.setdefault("iii_drone_interfaces.msg", interfaces_msg_module)
 sys.modules.setdefault("iii_drone_interfaces.srv", interfaces_srv_module)
+gripper_interfaces_module.msg = gripper_msg_module
+gripper_interfaces_module.srv = gripper_srv_module
+sys.modules.setdefault("magnetic_charger_gripper_interfaces", gripper_interfaces_module)
+sys.modules.setdefault("magnetic_charger_gripper_interfaces.msg", gripper_msg_module)
+sys.modules.setdefault("magnetic_charger_gripper_interfaces.srv", gripper_srv_module)
 
 from iii_drone_gc.gc_node import IIIGCNode
 

@@ -34,13 +34,12 @@ from iii_drone_interfaces.msg import (
     StringStamped,
     Powerline,
     SingleLine,
-    ChargerOperatingMode,
-    ChargerStatus,
-    GripperStatus,
     PLMapperCommand as PLMapperCommandMsg
     
 )
-from iii_drone_interfaces.srv import GripperCommand
+# The charger/gripper driver's interfaces (src/magnetic-charger-gripper-ros2).
+from magnetic_charger_gripper_interfaces.msg import ChargerOperatingMode, ChargerStatus, GripperStatus
+from magnetic_charger_gripper_interfaces.srv import GripperCommand
 from iii_drone_interfaces.srv import PLMapperCommand, UpdatePowerlineOverview
 from iii_drone_interfaces.srv import GetParameterYaml, GetDeclaredParameters, SaveParameters, GetParameterFiles, LoadParameters, SetParameterFromGC, GetCurrentParameterFile
 

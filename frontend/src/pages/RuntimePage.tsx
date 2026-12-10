@@ -82,6 +82,12 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       ? `${runningOperation?.title} is running; its steps are shown below.`
       : undefined;
   const gated = (reason?: string | null) => mutationBusyReason ?? reason ?? undefined;
+  // The inventory refresh calls the latest dispatcher through a ref: an effect
+  // keyed on the dispatcher was torn down whenever its identity changed, which
+  // discarded the in-flight refresh (tables stuck on "Loading...") and cleared
+  // the interval before it ever fired.
+  const dispatchRef = useRef(dispatchCommand);
+  dispatchRef.current = dispatchCommand;
   useEffect(() => {
     if (readDisabledReason) {
       return undefined;
@@ -94,10 +100,11 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       inventoryRefreshInFlightRef.current = true;
       setInventoryLoading(true);
       try {
+        const dispatch = dispatchRef.current;
         const results = await Promise.allSettled([
-          dispatchCommand(RUNTIME_COMMANDS.status),
-          dispatchCommand(RUNTIME_COMMANDS.listEntities),
-          dispatchCommand(RUNTIME_COMMANDS.listServices),
+          dispatch(RUNTIME_COMMANDS.status),
+          dispatch(RUNTIME_COMMANDS.listEntities),
+          dispatch(RUNTIME_COMMANDS.listServices),
         ]);
         if (cancelled) {
           return;
@@ -128,7 +135,7 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       cancelled = true;
       clearInterval(refreshTimer);
     };
-  }, [dispatchCommand, readDisabledReason]);
+  }, [readDisabledReason]);
 
   async function runCommand(commandId: string, parameters?: Record<string, unknown>) {
     const key = `${commandId}:${JSON.stringify(parameters ?? {})}`;

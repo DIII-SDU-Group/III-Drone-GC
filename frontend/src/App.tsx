@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { type RuntimeIdentity } from "./api/contracts";
 import { createPendingCommandTracker, createRuntimeCommandDispatcher, preventPendingCommandDuplicates, requireAuthoritativeRuntimeState } from "./api/commands";
@@ -28,15 +28,21 @@ export function App() {
     () => createRuntimeCommandDispatcher(proxyUrl, () => sessionToken),
     [proxyUrl, sessionToken],
   );
+  // The dispatcher reads the latest runtime state through a ref, so its
+  // identity changes only with the session: pages that refresh in an effect
+  // keyed on it (the Runtime page's inventory) are not torn down and their
+  // in-flight refresh discarded on every runtime state update.
+  const runtimeStateRef = useRef(runtimeState);
+  runtimeStateRef.current = runtimeState;
   const commandDispatcher = useMemo(
     () => requireAuthoritativeRuntimeState(
-      preventPendingCommandDuplicates(baseCommandDispatcher, () => runtimeState.command_results, pendingCommandTracker),
+      preventPendingCommandDuplicates(baseCommandDispatcher, () => runtimeStateRef.current.command_results, pendingCommandTracker),
       () => ({
-        allowed: runtimeState.connection.connected && !runtimeState.connection.commands_disabled_reason,
-        reason: runtimeState.connection.commands_disabled_reason,
+        allowed: runtimeStateRef.current.connection.connected && !runtimeStateRef.current.connection.commands_disabled_reason,
+        reason: runtimeStateRef.current.connection.commands_disabled_reason,
       }),
     ),
-    [baseCommandDispatcher, pendingCommandTracker, runtimeState],
+    [baseCommandDispatcher, pendingCommandTracker],
   );
   const logsClient = useMemo(
     () => createRuntimeLogsClient(proxyUrl, () => sessionToken),

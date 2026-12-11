@@ -123,16 +123,14 @@ describe("OperationsPage", () => {
     expect(screen.getAllByText(/World coordinates/)[0]).toBeInTheDocument();
   });
 
-  it("defaults an object target to the drone frame, a cable, 1.5 m below it", () => {
+  it("sends an object target in the drone frame only, a cable, 1.5 m below it", () => {
     const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "v", command_id: "custom_operation.validate", accepted: true });
     render(<OperationsPage state={state()} dispatchCommand={dispatchCommand} />);
 
-    const frames = screen.getAllByLabelText("Reference frame");
-    expect(frames.length).toBeGreaterThanOrEqual(2);
-    for (const frame of frames) {
-      expect(frame).toHaveValue("drone");
-    }
+    // No frame choice for object targets: world is not offered.
+    expect(screen.queryAllByLabelText("Reference frame")).toHaveLength(0);
     const article = screen.getByRole("heading", { name: "Fly to object" }).closest("article") as HTMLElement;
+    expect(within(article).queryByRole("option", { name: "world" })).not.toBeInTheDocument();
     fireEvent.click(within(article).getByRole("button", { name: "Validate" }));
 
     const [, parameters] = dispatchCommand.mock.calls[0];

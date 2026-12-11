@@ -111,3 +111,7 @@ then reports action stopping and autonomous-owner termination through runtime
 control state. It ends the current mission run; the GUI intentionally provides
 no generic Resume, Abort, or Mission Land control. A later inspection start is
 a new press-and-hold activation subject to current readiness checks.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

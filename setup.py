@@ -5,7 +5,7 @@ package_name="iii_drone_gc"
 description="The iii_drone_gc package. This package contains the ground control functionality of the III-Drone system."
 maintainer="Frederik Falk Nyboe"
 maintainer_email="ffn@sdu.dk"
-license="proprietary"
+license="MIT"
 version="2.2"
 
 setup(

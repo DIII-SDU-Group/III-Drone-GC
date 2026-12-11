@@ -574,7 +574,9 @@ Candidate additions for GUI v2:
   - Fly to object and hover by object: target ID, target type (default 1, a
     cable), reference frame (default `drone`, as the mission trees use it;
     `world` gives the offset along the world axes) and "Object above the
-    target" (default 1.5 m: the target is that far below the object). The
+    target" (default 1.5 m: the target is that far below the object; the
+    Runtime API refuses less than 0.5 m, which would put the aircraft on the
+    object). The
     target is fixed relative to the object, never to where the aircraft is
     (until 2026-12-11 the `world` default made Core move the target with the
     aircraft: docs/core-control-perception.md, object targets).

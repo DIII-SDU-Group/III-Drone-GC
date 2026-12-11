@@ -355,16 +355,15 @@ function positionFields(frameDefault: "drone" | "world"): FieldDef[] {
 }
 
 // An object target is the object's place relative to the aircraft at the
-// target. In the drone frame (the default, as the missions use it) the offset
-// is along the aircraft's axes; in the world frame along the world axes. Either
-// way the target is fixed relative to the object, never to where the aircraft
-// is. Type 1 is a cable; the default stands off 1.5 m below it (a zero offset
-// would put the aircraft on the object).
+// target, in the drone frame (the only frame accepted for fly-to-object and
+// hover-by-object; the GUI offers no other). Type 1 is a cable; the default
+// stands off 1.5 m below it (Core refuses less than
+// /control/maneuver_controller/object_min_standoff_m: a zero offset would put
+// the aircraft on the object). The target is fixed relative to the object.
 function targetFields(): FieldDef[] {
   return [
     { key: "target_id", label: "Target ID", type: "number", min: 0, max: 9999, defaultValue: 0 },
     { key: "target_type", label: "Target type", type: "number", min: 0, max: 99, defaultValue: 1 },
-    { key: "reference_frame_id", label: "Reference frame", type: "frame", defaultValue: "drone" },
     { key: "target_transform_translation_z", label: "Object above the target", type: "number", unit: "m", min: 0, max: 10, step: 0.1, defaultValue: 1.5 },
   ];
 }
@@ -383,12 +382,14 @@ function initialOperationValues(): Record<string, Record<string, string | number
 }
 
 function operationArguments(def: OperationDef, values: Record<string, string | number>): Record<string, unknown> {
-  return Object.fromEntries(
+  const fields = Object.fromEntries(
     def.fields.map((field) => [
       field.key,
       field.degrees ? (Number(values[field.key]) * Math.PI) / 180 : values[field.key],
     ]),
   );
+  // Object targets are always in the drone frame.
+  return def.requiresTargetContext ? { ...fields, reference_frame_id: "drone" } : fields;
 }
 
 function operationDisabledReason(state: RuntimeStoreState, def: OperationDef): string | undefined {

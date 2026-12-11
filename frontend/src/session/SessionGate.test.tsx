@@ -102,11 +102,34 @@ describe("SessionGate", () => {
     renderGate();
 
     expect(await screen.findByLabelText("Runtime endpoint")).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Sim Runtime - 10.0.0.2:8765 - aircraft-sim-1 [sim]" })).toBeInTheDocument();
+    // The select renders at once; its options arrive with the discovery
+    // response, after a later render. Wait for the option itself (under suite
+    // load the discovery's re-render came after a synchronous lookup).
+    expect(
+      await screen.findByRole("option", { name: "Sim Runtime - 10.0.0.2:8765 - aircraft-sim-1 [sim]" }),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText("Manual endpoint")).not.toBeInTheDocument();
     expect(screen.queryByText("v2alpha1")).not.toBeInTheDocument();
     expect(screen.queryByText("armed")).not.toBeInTheDocument();
     expect(screen.queryByText("mission")).not.toBeInTheDocument();
+  });
+
+  // The race behind the flaky failure under suite load: the select is in the
+  // first render, the options only after the discovery answers. A discovery
+  // that answers a moment later (as under load) must still be awaited.
+  it("waits for a discovery that answers after the first render", async () => {
+    renderGate(
+      createClient({
+        discovery: vi.fn(
+          () => new Promise((resolve) => setTimeout(() => resolve({ runtimes: [runtime] }), 50)),
+        ) as GcProxyClient["discovery"],
+      }),
+    );
+
+    expect(await screen.findByLabelText("Runtime endpoint")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: "Sim Runtime - 10.0.0.2:8765 - aircraft-sim-1 [sim]" }),
+    ).toBeInTheDocument();
   });
 
   it("names the stored host the GUI acts on and where it came from", async () => {

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -121,6 +121,23 @@ describe("OperationsPage", () => {
 
     fireEvent.change(frame, { target: { value: "world" } });
     expect(screen.getAllByText(/World coordinates/)[0]).toBeInTheDocument();
+  });
+
+  it("defaults an object target to the drone frame, a cable, 1.5 m below it", () => {
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "v", command_id: "custom_operation.validate", accepted: true });
+    render(<OperationsPage state={state()} dispatchCommand={dispatchCommand} />);
+
+    const frames = screen.getAllByLabelText("Reference frame");
+    expect(frames.length).toBeGreaterThanOrEqual(2);
+    for (const frame of frames) {
+      expect(frame).toHaveValue("drone");
+    }
+    const article = screen.getByRole("heading", { name: "Fly to object" }).closest("article") as HTMLElement;
+    fireEvent.click(within(article).getByRole("button", { name: "Validate" }));
+
+    const [, parameters] = dispatchCommand.mock.calls[0];
+    expect(parameters.arguments).toMatchObject({ reference_frame_id: "drone", target_type: 1 });
+    expect(Number(parameters.arguments.target_transform_translation_z)).toBe(1.5);
   });
 
   it("sends a relative step with the yaw in radians", () => {

@@ -558,7 +558,10 @@ Candidate additions for GUI v2:
     page; show the mode's state, the activation's transition and its failure,
     and Hold to leave the mode (there is no separate deactivate command).
   - Start typed operations.
-  - Show active operation progress, feedback, rejection reason, and result.
+  - Show active operation progress, feedback, rejection reason, and result. A
+    failed result names Core's stable reason code with its message
+    (`Fly to position failed (TARGET_TOO_CLOSE_TO_CONDUCTOR): ...`; the
+    result's `error_code`, `ManeuverReasonCode`).
   - Cancel active operation.
   - Reject new operation requests while one operation is active.
   - Raw/custom JSON operation calls are not part of the normal operator UI.

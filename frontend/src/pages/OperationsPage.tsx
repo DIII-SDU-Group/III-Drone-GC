@@ -485,7 +485,9 @@ export function operationCancelDisabledReason(state: RuntimeStoreState): string 
   return isOperationActive(state) ? undefined : "No custom operation is active.";
 }
 
-type OperationResult = { operationId: string; operation: string; outcome: "succeeded" | "failed" | "cancelled"; error?: string };
+// code: Core's stable reason code (ManeuverReasonCode, the result's error_code); the
+// error's wording may change, the code does not.
+type OperationResult = { operationId: string; operation: string; outcome: "succeeded" | "failed" | "cancelled"; error?: string; code?: string };
 
 // The newest finished operation, from the runtime's operation events.
 function lastOperationResult(state: RuntimeStoreState): OperationResult | null {
@@ -497,11 +499,13 @@ function lastOperationResult(state: RuntimeStoreState): OperationResult | null {
     const result = event.payload?.result ?? {};
     const cancelled = result.cancelled === true || result.status === "cancelled";
     const error = typeof result.error === "string" && result.error ? result.error : undefined;
+    const code = typeof result.error_code === "string" && result.error_code ? result.error_code : undefined;
     return {
       operationId: String(event.operation_id ?? ""),
       operation: String(event.operation ?? "operation"),
       outcome: cancelled ? "cancelled" : result.success === true ? "succeeded" : "failed",
       error,
+      code,
     };
   }
   return null;
@@ -509,7 +513,8 @@ function lastOperationResult(state: RuntimeStoreState): OperationResult | null {
 
 function resultText(result: OperationResult): string {
   const label = operationLabel(result.operation);
-  return result.outcome === "failed" ? `${label} failed: ${result.error ?? "no reason given"}` : `${label} ${result.outcome}`;
+  const code = result.code ? ` (${result.code})` : "";
+  return result.outcome === "failed" ? `${label} failed${code}: ${result.error ?? "no reason given"}` : `${label} ${result.outcome}`;
 }
 
 function operationLabel(operation: string): string {
@@ -533,7 +538,7 @@ function useFailureNotice(result: OperationResult | null, notify: (toast: ToastM
         id: `operation-${result.operationId}-failed`,
         severity: "danger",
         title: `${operationLabel(result.operation)} failed`,
-        message: result.error ?? "The operation ended without a reason.",
+        message: `${result.error ?? "The operation ended without a reason."}${result.code ? ` (${result.code})` : ""}`,
       });
     }
   }, [result?.operationId, result?.outcome]); // eslint-disable-line react-hooks/exhaustive-deps

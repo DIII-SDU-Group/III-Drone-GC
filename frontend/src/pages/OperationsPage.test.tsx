@@ -75,6 +75,37 @@ describe("OperationsPage", () => {
     expect(screen.getAllByText("Fly to position failed").length).toBeGreaterThan(0);
   });
 
+  it("names Core's stable reason code with the failure", () => {
+    const failed = state({
+      domains: {
+        ...state().domains,
+        operation: {
+          status: "custom_operation_active",
+          latest: {
+            operation_events: [
+              {
+                event_type: "result",
+                operation_id: "op-code",
+                operation: "cable_aware_fly_to_position",
+                payload: {
+                  result: {
+                    success: false,
+                    error: "cable_aware_fly_to_position rejected: the target is 1.8000 m from conductor 4",
+                    error_code: "TARGET_TOO_CLOSE_TO_CONDUCTOR",
+                    goal_refused: true,
+                  },
+                },
+              },
+            ],
+          },
+          freshness: "fresh",
+        },
+      },
+    });
+    render(<OperationsPage state={failed} dispatchCommand={vi.fn()} />);
+    expect(screen.getByText(/failed \(TARGET_TOO_CLOSE_TO_CONDUCTOR\): cable_aware_fly_to_position rejected/)).toBeInTheDocument();
+  });
+
   it("renders typed forms for all current operation helpers without raw JSON", () => {
     render(<OperationsPage state={state()} dispatchCommand={vi.fn()} />);
 

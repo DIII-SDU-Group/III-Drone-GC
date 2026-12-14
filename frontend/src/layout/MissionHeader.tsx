@@ -12,6 +12,10 @@ import type { RuntimeStoreState } from "../state";
 
 type Tone = "ok" | "info" | "warning" | "danger" | "unknown";
 
+// How long the header shows a cancelled mission start (PX4 left III Mission
+// during its hold), in ms.
+export const START_CANCELLED_SHOWN_MS = 15_000;
+
 export type MissionHeadline = {
   selected: string;
   selectionDetail: string;
@@ -32,7 +36,7 @@ const SELECTION_LABELS: Record<string, string> = {
 
 // Shared with the shell and its tests; a non-component export.
 // eslint-disable-next-line react-refresh/only-export-components
-export function missionHeadline(state: RuntimeStoreState): MissionHeadline {
+export function missionHeadline(state: RuntimeStoreState, now: number = Date.now()): MissionHeadline {
   const mission = state.domains.mission;
   const spec = mission?.specification;
   const fresh = mission?.freshness === "fresh";
@@ -99,6 +103,16 @@ export function missionHeadline(state: RuntimeStoreState): MissionHeadline {
   } else {
     status = mission?.mission_state ?? "idle";
     statusTone = "unknown";
+  }
+
+  // The pilot flicked the switch to Mission and back within the hold: no
+  // mission started. Shown briefly, unless a mission runs.
+  const cancelledAt = typeof latest.start_cancelled_at === "string" ? Date.parse(latest.start_cancelled_at) : NaN;
+  if (fresh && status !== "running" && !Number.isNaN(cancelledAt) && Math.abs(now - cancelledAt) <= START_CANCELLED_SHOWN_MS) {
+    const elapsed = typeof latest.start_cancelled_elapsed_s === "number" ? latest.start_cancelled_elapsed_s : undefined;
+    status = "start cancelled";
+    statusDetail = `PX4 left the mission mode${elapsed !== undefined ? ` after ${elapsed.toFixed(1)} s` : ""} of the hold at ${clock(latest.start_cancelled_at as string)}; no mission started`;
+    statusTone = "warning";
   }
 
   let refusal: MissionHeadline["refusal"];

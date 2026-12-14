@@ -92,6 +92,18 @@ describe("missionHeadline", () => {
     expect(exited.statusTone).toBe("warning");
   });
 
+  it("shows a cancelled mission start briefly", () => {
+    const at = "2026-12-14T10:23:05Z";
+    const state = fromDrone(mission({ latest: { start_cancelled_at: at, start_cancelled_elapsed_s: 0.6, activation_rejections: [] } }));
+    const shown = missionHeadline(state, Date.parse(at) + 3_000);
+    expect(shown.status).toBe("start cancelled");
+    expect(shown.statusDetail).toMatch(/^PX4 left the mission mode after 0\.6 s of the hold at .+; no mission started$/);
+    expect(shown.statusTone).toBe("warning");
+
+    const later = missionHeadline(state, Date.parse(at) + 60_000);
+    expect(later.status).toBe("idle");
+  });
+
   it("shows the last refused selection with its reason, before any start refusal", () => {
     const headline = missionHeadline(fromDrone(mission({
       latest: { activation_rejections: ["system is not running"] },

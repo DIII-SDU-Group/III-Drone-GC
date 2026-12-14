@@ -147,6 +147,44 @@ describe("MapPage", () => {
     expect(screen.getByText(/No powerline reference/)).toBeInTheDocument();
   });
 
+  it("draws the top-down world x/y view instead of power-line offsets when there is no power line", () => {
+    const noPowerline: MapState = {
+      ...emptyMap(),
+      source_availability: "degraded",
+      freshness: "fresh",
+      active_projection: "powerline_orthogonal",
+      drone_pose: { projection: "top_down", position: { x: 3, y: 4 }, altitude_m: 2 },
+      top_down_drone_pose: { projection: "top_down", position: { x: 3, y: 4 }, altitude_m: 2 },
+      top_down_auto_fit_bounds: { min_x: 2, min_y: 3, max_x: 4, max_y: 5 },
+    };
+    render(<MapPage mapState={noPowerline} />);
+
+    const map = screen.getByRole("img", { name: "top_down map" });
+    expect(map.closest("figure")).toHaveAttribute("data-projection", "top_down");
+    expect(map).toHaveTextContent("World x (m)");
+    expect(map).toHaveTextContent("World y (m)");
+    expect(map).not.toHaveTextContent("Lateral offset");
+    expect(map).not.toHaveTextContent("Vertical offset");
+    expect(map.querySelector("desc")).toHaveTextContent("x and y in the world frame, in metres");
+    expect(screen.getByTestId("map-marker-drone")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "powerline_orthogonal map" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the power-line view with lateral and vertical offsets when a power line exists", () => {
+    render(<MapPage mapState={combinedMap()} />);
+
+    const map = screen.getByRole("img", { name: "powerline_orthogonal map" });
+    expect(map).toHaveTextContent("Lateral offset (m)");
+    expect(map).toHaveTextContent("Vertical offset (m)");
+    expect(map).not.toHaveTextContent("World x");
+    expect(map.querySelector("desc")).toHaveTextContent("Lateral offset and vertical offset in metres.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Top-down" }));
+    const topDown = screen.getByRole("img", { name: "top_down map" });
+    expect(topDown).toHaveTextContent("World x (m)");
+    expect(topDown).toHaveTextContent("World y (m)");
+  });
+
   it("renders stored overview, live perception, drone trail, target history, trajectory, and labels by default", () => {
     render(<MapPage mapState={combinedMap()} />);
 

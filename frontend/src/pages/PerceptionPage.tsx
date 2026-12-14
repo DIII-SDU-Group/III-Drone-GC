@@ -2,8 +2,9 @@ import { useState } from "react";
 
 import { DisabledControl, MapView, PressAndHoldButton, ToastRegion, type CommandResult, type ToastMessage } from "../components";
 import type { RuntimeCommandDispatcher } from "../api/commands";
-import type { CommandResponse } from "../generated/contracts";
-import type { RuntimeStoreState } from "../state";
+import type { CommandResponse, OverviewOrigin } from "../generated/contracts";
+import { describeOverviewCapture, RECAPTURE_HINT, staleOverviews, staleOverviewWarning } from "../format/overviewAge";
+import { profileSurfaceUnavailableReason, type RuntimeStoreState } from "../state";
 
 const PL_MAPPER_COMMANDS = [
   { id: "perception.pl_mapper.start", label: "Start mapper" },
@@ -26,6 +27,9 @@ export function PerceptionPage({
   const [replacementSlot, setReplacementSlot] = useState<number | null>(null);
   const [approvedAt, setApprovedAt] = useState<string | null>(() => localStorage.getItem(APPROVAL_KEY));
   const disabledReason = perceptionDisabledReason(state);
+  const perceptionRestriction = profileSurfaceUnavailableReason(state, "perception");
+  const overviewRestriction = profileSurfaceUnavailableReason(state, "overviews");
+  const overviewDisabledReason = overviewRestriction ?? disabledReason;
 
   async function run(commandId: string, parameters?: Record<string, unknown>) {
     try {
@@ -54,9 +58,14 @@ export function PerceptionPage({
   const pylonOverview = powerline?.pylon_overview;
   const captureRejections = stringListFromLatest(powerline?.latest, "capture_rejections");
   const captureReady = powerline?.latest?.capture_ready === true;
+  const overviewAgeWarning = staleOverviewWarning(staleOverviews(powerline), powerline?.overview_capture_max_age_s);
+  const storedCapture = powerline?.stored_overview_capture;
 
   return (
     <div className="workflow-page perception-page">
+      {[perceptionRestriction, overviewRestriction].filter(Boolean).map((reason) => (
+        <p className="control-reason profile-restriction" role="note" key={reason}>{reason}</p>
+      ))}
       <section className="workflow-section">
         <h3>Perception Status</h3>
         <dl className="status-list">
@@ -95,29 +104,33 @@ export function PerceptionPage({
           <div><dt>Frame</dt><dd>{pylonOverview?.frame_id || "unknown"}</dd></div>
           <div><dt>Source</dt><dd>{pylonOverview?.overview_source ?? "none"}</dd></div>
           <div><dt>GNSS persistence</dt><dd>{pylonOverview?.persistence_file_present ? "stored" : "not stored"}</dd></div>
+          <div><dt>Profile</dt><dd>{pylonOverview?.profile || "unknown"}</dd></div>
           <div><dt>Freshness</dt><dd>{pylonOverview?.freshness ?? "unknown"}</dd></div>
         </dl>
         {pylonOverview?.degraded_reason ? <p className="control-reason">{pylonOverview.degraded_reason}</p> : null}
         <div className="pylon-endpoint-list">
           {[1, 2].map((slot) => {
             const endpoint = pylonOverview?.pylons?.find((pylon) => pylon.id === slot);
+            const captureIndex = pylonOverview?.pylon_ids?.indexOf(slot) ?? -1;
+            const capture = captureIndex >= 0 ? pylonOverview?.captures?.[captureIndex] : undefined;
             const replacing = replacementSlot === slot;
             return (
               <article className="pylon-endpoint" key={slot}>
                 <div>
                   <strong>Endpoint {slot}</strong>
-                  <p>{endpoint ? `x ${endpoint.x.toFixed(2)} m, y ${endpoint.y.toFixed(2)} m` : "Not captured"}</p>
+                  <p>{endpoint ? `x ${endpoint.x.toFixed(2)} m, y ${endpoint.y.toFixed(2)} m` : capture ? "Stored, not placeable now" : "Not captured"}</p>
+                  {capture ? <small>Captured {describeOverviewCapture(capture)}</small> : null}
                 </div>
                 {endpoint && !replacing ? (
-                  <DisabledControl reason={disabledReason}>
-                  <button type="button" disabled={Boolean(disabledReason)} onClick={() => setReplacementSlot(slot)}>
+                  <DisabledControl reason={overviewDisabledReason}>
+                  <button type="button" disabled={Boolean(overviewDisabledReason)} onClick={() => setReplacementSlot(slot)}>
                     Replace endpoint
                   </button>
                   </DisabledControl>
                 ) : (
                   <PressAndHoldButton
                     label={replacing ? "Confirm replace" : "Capture endpoint"}
-                    disabledReason={disabledReason}
+                    disabledReason={overviewDisabledReason}
                     onConfirm={() => {
                       void run("pylon.capture_current", { pylon_id: slot, replace_existing: replacing });
                       setReplacementSlot(null);
@@ -129,10 +142,10 @@ export function PerceptionPage({
             );
           })}
         </div>
-        <p className="control-hint">Capture samples the current onboard aircraft position after the low-speed dwell; coordinates cannot be edited here.</p>
+        <p className="control-hint">Capture samples the current onboard aircraft position after the low-speed dwell; coordinates cannot be edited here. On the real profile it needs RTK fixed. {RECAPTURE_HINT}</p>
         <PressAndHoldButton
           label="Clear pylon overview"
-          disabledReason={disabledReason ?? ((pylonOverview?.pylon_count ?? 0) === 0 ? "No pylon endpoints are stored." : undefined)}
+          disabledReason={overviewDisabledReason ?? ((pylonOverview?.pylon_count ?? 0) === 0 ? "No pylon endpoints are stored." : undefined)}
           onConfirm={() => void run("pylon.overview.clear")}
         />
       </section>
@@ -143,6 +156,18 @@ export function PerceptionPage({
           <div>
             <dt>Stored overview</dt>
             <dd>{powerline?.stored_overview_status ?? "unknown"}</dd>
+          </div>
+          <div>
+            <dt>Captured</dt>
+            <dd>{describeOverviewCapture(storedCapture)}</dd>
+          </div>
+          <div>
+            <dt>Profile</dt>
+            <dd>{powerline?.stored_overview_profile || "unknown"}</dd>
+          </div>
+          <div>
+            <dt>PX4 origin now</dt>
+            <dd>{originText(powerline?.stored_overview_world_origin)}</dd>
           </div>
           <div>
             <dt>Live perception</dt>
@@ -162,7 +187,14 @@ export function PerceptionPage({
           </div>
         </dl>
         {powerline?.degraded_reason ? <p className="control-reason">{powerline.degraded_reason}</p> : null}
+        {powerline?.stored_overview_degraded_reason ? <p className="control-reason">{powerline.stored_overview_degraded_reason}</p> : null}
         {powerline?.error_reason ? <p className="control-reason">{powerline.error_reason}</p> : null}
+        {overviewAgeWarning ? <p className="control-reason" role="alert">{overviewAgeWarning}</p> : null}
+        <PressAndHoldButton
+          label="Clear powerline overview"
+          disabledReason={overviewDisabledReason ?? (!storedCapture && !powerline?.stored_overview_valid ? "No powerline overview is stored." : undefined)}
+          onConfirm={() => void run("powerline.overview.clear")}
+        />
       </section>
 
       <section className="workflow-section">
@@ -201,7 +233,7 @@ export function PerceptionPage({
           </label>
           <PressAndHoldButton
             label="Store approved overview"
-            disabledReason={disabledReason ?? (!captureReady ? captureRejections.join("; ") || "Capture readiness is unknown." : undefined)}
+            disabledReason={overviewDisabledReason ?? (!captureReady ? captureRejections.join("; ") || "Capture readiness is unknown." : undefined)}
             onConfirm={() => void run("powerline.overview.update", { timeout_s: overviewTimeoutS })}
           />
         </div>
@@ -251,6 +283,11 @@ export function PerceptionPage({
   );
 }
 
+function originText(origin: OverviewOrigin | undefined): string {
+  if (!origin?.valid || origin.ref_lat_deg == null || origin.ref_lon_deg == null) return "unavailable";
+  return `${origin.ref_lat_deg.toFixed(7)}, ${origin.ref_lon_deg.toFixed(7)}, ${origin.ref_alt_m?.toFixed(2) ?? "?"} m`;
+}
+
 function perceptionMapState(state: RuntimeStoreState): RuntimeStoreState["domains"]["map"] {
   if (state.connection.connected) return state.domains.map;
   if (state.domains.map) return { ...state.domains.map, freshness: "stale" };
@@ -282,6 +319,10 @@ function SourceBlock({ title, rows }: { title: string; rows: Array<[string, stri
 }
 
 function perceptionDisabledReason(state: RuntimeStoreState): string | undefined {
+  const profileRestriction = profileSurfaceUnavailableReason(state, "perception");
+  if (profileRestriction) {
+    return profileRestriction;
+  }
   if (state.connection.commands_disabled_reason) {
     return state.connection.commands_disabled_reason;
   }

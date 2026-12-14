@@ -6,6 +6,7 @@ import {
   createGcProxyClient,
   type GcProxyClient,
   type RuntimeEndpointSummary,
+  type RuntimeHostState,
   type SessionResponse,
 } from "../api/gcProxy";
 import {
@@ -20,12 +21,19 @@ import type { WebSocketMessage } from "../generated/contracts";
 
 const HEARTBEAT_INTERVAL_MS = 2000;
 const WEBSOCKET_RECONNECT_DELAY_MS = 1000;
+// The runtime patches the vehicle state twice a second. Silent this long, the
+// live state is shown as stalled (commands paused); silent this long, the
+// socket is reopened for a fresh snapshot.
+export const LIVE_STREAM_STALE_MS = 5000;
+export const LIVE_STREAM_RECONNECT_MS = 15000;
+const LIVE_STREAM_CHECK_MS = 1000;
 const CLIENT_LABEL = "iii-gc-v2-browser";
 const noopAuthenticated = () => undefined;
 const noopSessionToken = () => undefined;
 const noopRuntimeMessage = () => undefined;
 const noopRuntimeConnected = () => undefined;
 const noopRuntimeDisconnected = () => undefined;
+const noopRuntimeStalled = () => undefined;
 const defaultCreateWebSocket = (url: string) => new WebSocket(url);
 
 type ConnectionStatus = "prelogin" | "restoring" | "selected" | "authenticated" | "disconnected";
@@ -39,6 +47,8 @@ export type SessionGateProps = {
   onRuntimeMessage?: (message: WebSocketMessage) => void;
   onRuntimeConnected?: () => void;
   onRuntimeDisconnected?: (reason: string) => void;
+  // The socket is open but nothing arrived for this long.
+  onRuntimeStalled?: (silenceMs: number) => void;
   client?: GcProxyClient;
   createWebSocket?: (url: string) => WebSocket;
 };
@@ -52,6 +62,7 @@ export function SessionGate({
   onRuntimeMessage = noopRuntimeMessage,
   onRuntimeConnected = noopRuntimeConnected,
   onRuntimeDisconnected = noopRuntimeDisconnected,
+  onRuntimeStalled = noopRuntimeStalled,
   client,
   createWebSocket = defaultCreateWebSocket,
 }: SessionGateProps) {
@@ -60,10 +71,10 @@ export function SessionGate({
   const [selectedRuntime, setSelectedRuntime] = useState<RuntimeEndpointSummary | null>(null);
   const [session, setSession] = useState<StoredSession | null>(() => loadStoredSession());
   const [sessionMetadata, setSessionMetadata] = useState<SessionResponse | null>(null);
-  const [password, setPassword] = useState("");
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [status, setStatus] = useState<ConnectionStatus>(session ? "restoring" : "prelogin");
   const [error, setError] = useState<string | null>(null);
+  const [runtimeHost, setRuntimeHost] = useState<RuntimeHostState | null>(null);
   const websocketRef = useRef<WebSocket | null>(null);
   const websocketReconnectRef = useRef<number | null>(null);
 
@@ -71,6 +82,28 @@ export function SessionGate({
     onAuthenticatedChange(status === "authenticated" && Boolean(session));
     onSessionTokenChange(status === "authenticated" ? session?.token ?? null : null);
   }, [onAuthenticatedChange, onSessionTokenChange, session, status]);
+
+  useEffect(() => {
+    if (!proxyClient.runtimeHost) {
+      return;
+    }
+    let active = true;
+    proxyClient
+      .runtimeHost()
+      .then((state) => {
+        if (active) {
+          setRuntimeHost(state);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRuntimeHost(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [proxyClient]);
 
   useEffect(() => {
     let active = true;
@@ -125,6 +158,7 @@ export function SessionGate({
           onMessage: onRuntimeMessage,
           onOpen: onRuntimeConnected,
           onClose: onRuntimeDisconnected,
+          onStalled: onRuntimeStalled,
         });
       })
       .catch((reason: unknown) => {
@@ -140,7 +174,7 @@ export function SessionGate({
       active = false;
       closeStateSocket(websocketRef, websocketReconnectRef);
     };
-  }, [createWebSocket, onRuntimeConnected, onRuntimeDisconnected, onRuntimeMessage, proxyClient, proxyUrl, session]);
+  }, [createWebSocket, onRuntimeConnected, onRuntimeDisconnected, onRuntimeMessage, onRuntimeStalled, proxyClient, proxyUrl, session]);
 
   useEffect(() => {
     if (!session || status !== "authenticated") {
@@ -191,16 +225,16 @@ export function SessionGate({
   async function login(event: FormEvent) {
     event.preventDefault();
     if (!selectedRuntime) {
-      setError("Select a runtime before login.");
+      setError("Select a runtime before connecting.");
       return;
     }
     if (!identityConfirmed) {
-      setError("Confirm the aircraft identity before login.");
+      setError("Confirm the aircraft identity before connecting.");
       return;
     }
     setError(null);
     try {
-      const loginResponse = await proxyClient.login(password, CLIENT_LABEL);
+      const loginResponse = await proxyClient.login(CLIENT_LABEL);
       const stored = {
         token: loginResponse.session_token,
         endpointId: selectedRuntime.endpoint_id,
@@ -212,7 +246,6 @@ export function SessionGate({
       saveStoredSession(stored);
       saveLastEndpoint(selectedRuntime.endpoint_id);
       setSession(stored);
-      setPassword("");
       setStatus("authenticated");
     } catch (reason) {
       setError(readableError(reason));
@@ -249,6 +282,12 @@ export function SessionGate({
           <span className="connection-strip__label">Runtime</span>
           <strong>{session.runtimeName}</strong>
         </div>
+        {runtimeHost ? (
+          <div title={runtimeHost.description}>
+            <span className="connection-strip__label">Host</span>
+            <strong>{runtimeHostLabel(runtimeHost)}</strong>
+          </div>
+        ) : null}
         <div>
           <span className="connection-strip__label">Aircraft</span>
           <strong>{session.systemId ?? "identity unavailable"}</strong>
@@ -289,6 +328,16 @@ export function SessionGate({
 
         <p className="login-card__status">{statusDetail}</p>
 
+        {runtimeHost ? (
+          <p
+            className={`runtime-host runtime-host--${runtimeHost.source}`}
+            role={runtimeHost.source === "stored" ? undefined : "note"}
+            aria-label="Runtime host"
+          >
+            <strong>Host:</strong> {runtimeHost.description}
+          </p>
+        ) : null}
+
         {error ? <p className="form-error" role="alert">{error}</p> : null}
 
         <label className="endpoint-select" htmlFor="runtime-endpoint">
@@ -327,26 +376,15 @@ export function SessionGate({
               I confirm this is the intended aircraft and profile
             </label>
           </fieldset>
-          <label htmlFor="runtime-password">Operator password</label>
-          <div>
-            <input
-              id="runtime-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              disabled={!selectedRuntime || !identityConfirmed || status === "authenticated"}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <button type="submit" disabled={!selectedRuntime || !identityConfirmed || status === "authenticated"}>
-              Login
-            </button>
-          </div>
+          <button type="submit" disabled={!selectedRuntime || !identityConfirmed || status === "authenticated"}>
+            Connect
+          </button>
         </form>
 
         <p className="selected-runtime">
           {selectedRuntime
             ? `Selected runtime: ${selectedRuntime.runtime_name} / ${selectedRuntime.system_id ?? "unknown aircraft"} / ${selectedRuntime.profile ?? "unknown profile"}`
-            : "Select a runtime before login."}
+            : "Select a runtime before connecting."}
         </p>
       </div>
     </section>
@@ -389,31 +427,68 @@ function openStateSocket(
     onMessage: (message: WebSocketMessage) => void;
     onOpen: () => void;
     onClose: (reason: string) => void;
+    onStalled: (silenceMs: number) => void;
   },
 ) {
   closeStateSocket(ref, reconnectRef);
   const socket = createWebSocket(buildProxyWebSocketUrl(proxyUrl, "ws", token));
   ref.current = socket;
-  socket.onopen = () => handlers.onOpen();
-  socket.onmessage = (event) => {
-    try {
-      handlers.onMessage(JSON.parse(String(event.data)) as WebSocketMessage);
-    } catch {
-      handlers.onClose("Received invalid runtime WebSocket message.");
+  let lastMessageAt = Date.now();
+  let watchdog: number | null = null;
+  const stopWatchdog = () => {
+    if (watchdog !== null) {
+      window.clearInterval(watchdog);
+      watchdog = null;
     }
   };
-  socket.onerror = () => handlers.onClose("Runtime WebSocket error.");
-  socket.onclose = () => {
+  // Mark the state disconnected and open a new socket: its first message is
+  // a full snapshot, so nothing missed on this one stays shown.
+  const reopen = (reason: string) => {
+    stopWatchdog();
     if (ref.current !== socket) {
       return;
     }
     ref.current = null;
-    handlers.onClose("Runtime WebSocket closed.");
+    handlers.onClose(reason);
     reconnectRef.current = window.setTimeout(() => {
       reconnectRef.current = null;
       openStateSocket(proxyUrl, token, createWebSocket, ref, reconnectRef, handlers);
     }, WEBSOCKET_RECONNECT_DELAY_MS);
   };
+  socket.onopen = () => {
+    lastMessageAt = Date.now();
+    handlers.onOpen();
+    stopWatchdog();
+    watchdog = window.setInterval(() => {
+      if (ref.current !== socket) {
+        stopWatchdog();
+        return;
+      }
+      const silenceMs = Date.now() - lastMessageAt;
+      if (silenceMs >= LIVE_STREAM_RECONNECT_MS) {
+        reopen(`No runtime update for ${Math.round(silenceMs / 1000)} s; reconnecting.`);
+        socket.close();
+      } else if (silenceMs >= LIVE_STREAM_STALE_MS) {
+        handlers.onStalled(silenceMs);
+      }
+    }, LIVE_STREAM_CHECK_MS);
+  };
+  socket.onmessage = (event) => {
+    lastMessageAt = Date.now();
+    let message: WebSocketMessage;
+    try {
+      message = JSON.parse(String(event.data)) as WebSocketMessage;
+    } catch {
+      // Marked disconnected with the socket left open, the state stayed
+      // "disconnected" until a page reload; a new socket starts from a snapshot.
+      reopen("Received invalid runtime WebSocket message; reconnecting.");
+      socket.close();
+      return;
+    }
+    handlers.onMessage(message);
+  };
+  socket.onerror = () => handlers.onClose("Runtime WebSocket error.");
+  socket.onclose = () => reopen("Runtime WebSocket closed.");
 }
 
 function closeStateSocket(ref: MutableRefObject<WebSocket | null>, reconnectRef: MutableRefObject<number | null>) {
@@ -423,6 +498,16 @@ function closeStateSocket(ref: MutableRefObject<WebSocket | null>, reconnectRef:
   }
   ref.current?.close();
   ref.current = null;
+}
+
+function runtimeHostLabel(state: RuntimeHostState): string {
+  if (state.source === "stored" && state.host) {
+    return `${state.host} (stored host)`;
+  }
+  if (state.source === "invalid") {
+    return "no usable host";
+  }
+  return "no host set (local runtime)";
 }
 
 function readableError(reason: unknown): string {

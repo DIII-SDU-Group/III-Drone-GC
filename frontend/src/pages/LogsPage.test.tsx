@@ -54,7 +54,7 @@ describe("LogsPage", () => {
   it("is login-gated", () => {
     render(<LogsPage state={state(false)} authenticated={false} />);
 
-    expect(screen.getByText("Login required to access runtime logs.")).toBeInTheDocument();
+    expect(screen.getByText("Connect to a runtime to access its logs.")).toBeInTheDocument();
   });
 
   it("loads sources and REST history", async () => {
@@ -67,13 +67,41 @@ describe("LogsPage", () => {
     expect(logsClient.tail).toHaveBeenCalledWith("daemon", 200);
   });
 
+  it("shows the flight whose logs these are", async () => {
+    const withFlight = state();
+    withFlight.domains.system = {
+      log_session_id: "2026-12-01_14-15-02Z",
+      log_session_dir: "/home/iii/ws/flight-data/real/2026-12-01/2026-12-01_14-15-02Z/logs",
+    };
+    const { rerender } = render(<LogsPage state={withFlight} logsClient={client()} />);
+    const flight = await screen.findByText("2026-12-01_14-15-02Z");
+    expect(flight).toHaveAttribute("title", "/home/iii/ws/flight-data/real/2026-12-01/2026-12-01_14-15-02Z/logs");
+    rerender(<LogsPage state={state()} logsClient={client()} />);
+    expect(screen.getByText(/Flight:/)).toHaveTextContent("Flight: none found");
+  });
+
   it("labels every line in all-logs view and filters history", async () => {
-    render(<LogsPage state={state()} logsClient={client()} />);
+    // The all-logs history arrives a little after the click, as from a real
+    // runtime: the wait below must hold until it is shown.
+    const lateAll = client({
+      tail: vi.fn((sourceId: string) =>
+        sourceId === "all"
+          ? new Promise<LogLine[]>((resolve) => setTimeout(() => resolve(linesBySource.all), 30))
+          : Promise.resolve(linesBySource[sourceId] ?? []),
+      ),
+    });
+    render(<LogsPage state={state()} logsClient={lateAll} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /All logs/ }));
 
-    await waitFor(() => expect(screen.getByRole("log")).toHaveTextContent("[Daemon] daemon ready"));
-    expect(screen.getByRole("log")).toHaveTextContent("[Runtime API] api ready");
+    // Until the all-logs history arrives the log still shows the Daemon
+    // source's own history, "[Daemon] daemon ready" included: wait for both
+    // lines of the all-logs view, not for the first one (that resolved on the
+    // stale Daemon view under load and then missed the Runtime API line).
+    await waitFor(() => {
+      expect(screen.getByRole("log")).toHaveTextContent("[Runtime API] api ready");
+      expect(screen.getByRole("log")).toHaveTextContent("[Daemon] daemon ready");
+    });
 
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "api" } });
 

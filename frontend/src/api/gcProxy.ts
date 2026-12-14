@@ -17,6 +17,18 @@ export type RuntimeDiscoveryResponse = {
   runtimes: RuntimeEndpointSummary[];
 };
 
+// The host the GUI acts on: this computer's stored host (iii host set), or
+// none, when the local runtime is offered.
+export type RuntimeHostState = {
+  host?: string | null;
+  source: "stored" | "none" | "invalid" | string;
+  file?: string | null;
+  error?: string | null;
+  description: string;
+  endpoint_id?: string | null;
+  base_url?: string | null;
+};
+
 export type RuntimeTargetState = {
   selected: RuntimeEndpointSummary | null;
   browser_connected: boolean;
@@ -36,10 +48,11 @@ export type SessionResponse = {
 
 export type GcProxyClient = {
   discovery(): Promise<RuntimeDiscoveryResponse>;
+  runtimeHost?(): Promise<RuntimeHostState>;
   addManualEndpoint(baseUrl: string, runtimeName?: string): Promise<RuntimeEndpointSummary>;
   validateTarget(endpointId: string): Promise<RuntimeEndpointSummary>;
   selectTarget(endpointId: string): Promise<RuntimeTargetState>;
-  login(password: string, clientLabel: string): Promise<LoginResponse>;
+  login(clientLabel: string): Promise<LoginResponse>;
   session(token: string): Promise<SessionResponse>;
   heartbeat(token: string): Promise<SessionResponse>;
   logout(token: string): Promise<void>;
@@ -49,6 +62,7 @@ export function createGcProxyClient(proxyUrl: string): GcProxyClient {
   const baseUrl = proxyUrl.replace(/\/+$/, "");
   return {
     discovery: () => requestJson<RuntimeDiscoveryResponse>(baseUrl, "/runtime/discovery"),
+    runtimeHost: () => requestJson<RuntimeHostState>(baseUrl, "/runtime/host"),
     addManualEndpoint: (base_url, runtime_name) =>
       requestJson<RuntimeEndpointSummary>(baseUrl, "/runtime/discovery/manual", {
         method: "POST",
@@ -64,10 +78,10 @@ export function createGcProxyClient(proxyUrl: string): GcProxyClient {
         method: "POST",
         body: JSON.stringify({ endpoint_id }),
       }),
-    login: (password, client_label) =>
+    login: (client_label) =>
       requestJson<LoginResponse>(baseUrl, "/proxy/session/login", {
         method: "POST",
-        body: JSON.stringify({ password, client_label }),
+        body: JSON.stringify({ client_label }),
       }),
     session: (token) => requestJson<SessionResponse>(baseUrl, "/proxy/session", authOptions(token)),
     heartbeat: (token) =>

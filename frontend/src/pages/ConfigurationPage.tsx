@@ -11,6 +11,7 @@ import {
 import type { RuntimeCommandDispatcher } from "../api/commands";
 import type { CommandResponse, ConfigurationManifest, ParameterDefinition, SnapshotSummary } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
+import { parseParameterValue, validationError, valueToInput } from "../format/parameterValue";
 
 type StagedEdit = {
   parameter: ParameterDefinition;
@@ -39,7 +40,7 @@ export function ConfigurationPage({
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const stagedEdits = Object.values(staged);
   const writeDisabledReason = configurationWriteDisabledReason(state);
-  const downloadDisabledReason = state.connection.commands_disabled_reason ?? undefined;
+  const readDisabledReason = state.connection.commands_disabled_reason ?? undefined;
   const badges = configurationBadges(manifest, state, stagedEdits.length > 0);
   const rows = parameterRows(manifest);
   const filteredRows = filterParameterRows(rows, query, nodeFilter, groupFilter, mutabilityFilter);
@@ -62,6 +63,31 @@ export function ConfigurationPage({
     }
   }
 
+  async function downloadSnapshot(snapshot: SnapshotSummary) {
+    const response = await run(
+      "configuration.snapshot.download",
+      { snapshot_id: snapshot.snapshot_id },
+      `Snapshot ${snapshot.label} downloaded`,
+    );
+    if (!response?.accepted) {
+      return;
+    }
+    const content = downloadedSnapshotContent(response);
+    if (content === null) {
+      setToasts((current) => [
+        ...current,
+        {
+          id: `${response.request_id}-content`,
+          severity: "danger",
+          title: "Download failed",
+          message: `Snapshot ${snapshot.label} returned no YAML content`,
+        },
+      ]);
+      return;
+    }
+    saveTextFile(snapshotFileName(snapshot.snapshot_id), content, "application/x-yaml");
+  }
+
   async function applyKeys(keys: string[]) {
     const edits = keys.map((key) => staged[key]).filter(Boolean);
     const validEdits = edits.filter((edit) => !validationError(edit.parameter, edit.valueText));
@@ -70,7 +96,10 @@ export function ConfigurationPage({
     }
     const response = await run(
       "configuration.apply",
-      { edits: validEdits.map((edit) => parameterEditPayload(edit.parameter, edit.valueText)) },
+      {
+        edits: validEdits.map((edit) => parameterEditPayload(edit.parameter, edit.valueText)),
+        expected_revision: manifest.status?.tuning_revision ?? 0,
+      },
       `${validEdits.length} parameter edit${validEdits.length === 1 ? "" : "s"} applied`,
     );
     if (response?.accepted) {
@@ -124,7 +153,7 @@ export function ConfigurationPage({
           </div>
           <div>
             <dt>Configuration server</dt>
-            <dd>{manifest.status?.configuration_server_available ? "available" : "unavailable"}</dd>
+            <dd>{manifest.status?.configuration_server_available ? "available" : "unavailable (III is shut down, or the server is starting)"}</dd>
           </div>
           <div>
             <dt>Pending edits</dt>
@@ -133,6 +162,18 @@ export function ConfigurationPage({
           <div>
             <dt>Restart required</dt>
             <dd>{manifest.status?.pending_restart ? "yes" : "no"}</dd>
+          </div>
+          <div>
+            <dt>Configuration revision</dt>
+            <dd>{manifest.status?.tuning_revision ?? 0}</dd>
+          </div>
+          <div>
+            <dt>Configuration consistency</dt>
+            <dd>{manifest.status?.configuration_divergent ? "divergent — writes blocked" : "consistent"}</dd>
+          </div>
+          <div>
+            <dt>GC revision mirror</dt>
+            <dd>{mirrorStatusLabel(manifest)}</dd>
           </div>
           <div>
             <dt>Unsaved</dt>
@@ -145,9 +186,24 @@ export function ConfigurationPage({
         </dl>
         {manifest.status?.pending_restart ? (
           <div className="control-callout">
-            <strong>Only valid after system restart</strong>
-            <p>{(manifest.status.pending_constant_names ?? []).join(", ") || "Constant parameter changes are persisted."}</p>
+            <strong>Pending until III restarts</strong>
+            <p>{pendingBootSummary(manifest)}</p>
+            <p className="control-hint">
+              Boot-only values are read when III boots: Apply pending constants on the Runtime page restarts III cold and confirms them.
+            </p>
             <button type="button" onClick={onOpenRuntime}>Open Runtime</button>
+          </div>
+        ) : null}
+        {manifest.status?.configuration_divergent ? (
+          <div className="control-callout control-callout--danger" role="alert">
+            <strong>Configuration truth is divergent</strong>
+            <p>Further writes are blocked until the exact observed values are reconciled.</p>
+          </div>
+        ) : null}
+        {manifest.status?.mirror_state === "degraded" ? (
+          <div className="control-callout" role="status">
+            <strong>GC revision mirror degraded</strong>
+            <p>Tuning remains target-durable. Accepted revisions will backfill automatically when the GC host reconnects.</p>
           </div>
         ) : null}
         {state.domains.configuration?.degraded_reason ? <p className="control-reason">{state.domains.configuration.degraded_reason}</p> : null}
@@ -237,7 +293,7 @@ export function ConfigurationPage({
       <section className="workflow-section">
         <div className="workflow-section__heading">
           <h3>Snapshots</h3>
-          <DisabledControl reason={downloadDisabledReason}><button type="button" disabled={Boolean(downloadDisabledReason)} onClick={() => void run("configuration.snapshot.list", undefined, "Snapshot list refreshed")}>
+          <DisabledControl reason={readDisabledReason}><button type="button" disabled={Boolean(readDisabledReason)} onClick={() => void run("configuration.snapshot.list", undefined, "Snapshot list refreshed")}>
             Refresh list
           </button></DisabledControl>
         </div>
@@ -275,11 +331,7 @@ export function ConfigurationPage({
                   {snapshot.is_default ? <span>default</span> : null}
                 </div>
               </div>
-              <DisabledControl reason={downloadDisabledReason}><button
-                type="button"
-                disabled={Boolean(downloadDisabledReason)}
-                onClick={() => void run("configuration.snapshot.download", { snapshot_id: snapshot.snapshot_id }, `Snapshot ${snapshot.label} downloaded`)}
-              >
+              <DisabledControl reason={readDisabledReason}><button type="button" disabled={Boolean(readDisabledReason)} onClick={() => void downloadSnapshot(snapshot)}>
                 Download
               </button></DisabledControl>
               <PressAndHoldButton
@@ -300,6 +352,42 @@ export function ConfigurationPage({
       <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
     </div>
   );
+}
+
+function mirrorStatusLabel(manifest: ConfigurationManifest): string {
+  const status = manifest.status;
+  if (status?.mirror_state === "current") {
+    return `current at revision ${status.mirror_ack_revision ?? status.tuning_revision ?? 0}`;
+  }
+  if (status?.mirror_state === "degraded") {
+    return `degraded; target at revision ${status.tuning_revision ?? 0}`;
+  }
+  return "not required until the first tuning capture";
+}
+
+function downloadedSnapshotContent(response: CommandResponse): string | null {
+  const snapshot = response.result?.snapshot;
+  if (!snapshot || typeof snapshot !== "object") {
+    return null;
+  }
+  const content = (snapshot as { content?: unknown }).content;
+  return typeof content === "string" ? content : null;
+}
+
+// Snapshot ids are parameter-file paths on the aircraft; save under the file name.
+function snapshotFileName(snapshotId: string): string {
+  const name = snapshotId.split("/").filter(Boolean).pop() || "snapshot";
+  return /\.ya?ml$/.test(name) ? name : `${name}.yaml`;
+}
+
+function saveTextFile(fileName: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  // Revoke only after the click has handed the file to the browser.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function configurationManifest(state: RuntimeStoreState): ConfigurationManifest {
@@ -358,6 +446,17 @@ function configurationBadges(
     badges.push("Non-default");
   }
   return badges;
+}
+
+function pendingBootSummary(manifest: ConfigurationManifest): string {
+  const values = manifest.status?.pending_boot_values ?? {};
+  const rows = parameterRows(manifest);
+  const details = Object.entries(values).map(([name, persisted]) => {
+    const parameter = rows.find((row) => row.parameter.name === name)?.parameter;
+    const active = parameter?.active_value ?? parameter?.current_value;
+    return `${name}: active ${String(active)} → next ${String(persisted)}`;
+  });
+  return details.join("; ") || (manifest.status?.pending_constant_names ?? []).join(", ") || "Restart-required values are durably persisted.";
 }
 
 type ParameterRow = { nodeLabel: string; groupLabel: string; parameter: ParameterDefinition };
@@ -441,13 +540,17 @@ function parameterInput(
       </select>
     );
   }
+  // The schema type decides: a float takes any decimal even when its value
+  // is whole (an <input type=number> without a step only takes whole steps
+  // from its minimum).
   return (
     <input
       {...common}
       type={parameter.value_type === "integer" || parameter.value_type === "float" ? "number" : "text"}
+      inputMode={parameter.value_type === "integer" ? "numeric" : parameter.value_type === "float" ? "decimal" : undefined}
       min={parameter.constraints?.minimum ?? undefined}
       max={parameter.constraints?.maximum ?? undefined}
-      step={parameter.constraints?.step ?? (parameter.value_type === "integer" ? 1 : undefined)}
+      step={parameter.constraints?.step ?? (parameter.value_type === "integer" ? 1 : parameter.value_type === "float" ? "any" : undefined)}
     />
   );
 }
@@ -467,71 +570,6 @@ function parameterEditPayload(parameter: ParameterDefinition, valueText: string)
     name: parameter.name,
     value: parseParameterValue(parameter, valueText),
   };
-}
-
-function parseParameterValue(parameter: ParameterDefinition, valueText: string): unknown {
-  switch (parameter.value_type) {
-    case "bool":
-      return valueText === "true";
-    case "integer":
-      return Number.parseInt(valueText, 10);
-    case "float":
-      return Number(valueText);
-    case "integer_array":
-      return splitArray(valueText).map((value) => Number.parseInt(value, 10));
-    case "float_array":
-      return splitArray(valueText).map(Number);
-    case "string_array":
-      return splitArray(valueText);
-    case "string":
-    default:
-      return valueText;
-  }
-}
-
-function validationError(parameter: ParameterDefinition, valueText: string): string | null {
-  if (parameter.readonly) {
-    return "Parameter is read-only.";
-  }
-  const parsed = parseParameterValue(parameter, valueText);
-  if ((parameter.value_type === "integer" || parameter.value_type === "float") && typeof parsed === "number") {
-    if (!Number.isFinite(parsed)) {
-      return "Value must be numeric.";
-    }
-    if (parameter.value_type === "integer" && !Number.isInteger(parsed)) {
-      return "Value must be an integer.";
-    }
-    if (parameter.constraints?.minimum != null && parsed < parameter.constraints.minimum) {
-      return `Value must be at least ${parameter.constraints.minimum}.`;
-    }
-    if (parameter.constraints?.maximum != null && parsed > parameter.constraints.maximum) {
-      return `Value must be at most ${parameter.constraints.maximum}.`;
-    }
-  }
-  if (parameter.value_type.endsWith("_array") && Array.isArray(parsed) && parsed.some((value) => typeof value === "number" && !Number.isFinite(value))) {
-    return "Array contains an invalid number.";
-  }
-  if (parameter.constraints?.regex && typeof parsed === "string" && !new RegExp(parameter.constraints.regex).test(parsed)) {
-    return "Value does not match the required pattern.";
-  }
-  return null;
-}
-
-function valueToInput(value: unknown, valueType: ParameterDefinition["value_type"]): string {
-  if (Array.isArray(value)) {
-    return value.join(", ");
-  }
-  if (valueType === "bool") {
-    return value ? "true" : "false";
-  }
-  if (value === undefined || value === null) {
-    return "";
-  }
-  return String(value);
-}
-
-function splitArray(value: string): string[] {
-  return value.split(",").map((item) => item.trim()).filter(Boolean);
 }
 
 function parameterKey(parameter: ParameterDefinition): string {
@@ -600,6 +638,8 @@ function commandResponseToResult(response: CommandResponse, successMessage?: str
     id: response.request_id,
     severity: response.accepted ? "success" : "danger",
     title: response.accepted ? "Command accepted" : "Command rejected",
+    // An accepted Apply's message says which values are live now and which are
+    // saved for a node that is not running (the stack is stopped).
     message: response.rejection?.message ?? response.message ?? successMessage ?? response.command_id,
     timestamp: response.timestamp,
   };

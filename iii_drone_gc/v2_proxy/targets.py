@@ -12,6 +12,12 @@ from iii_drone_contracts.envelopes import ContractModel
 
 from .discovery import RuntimeDiscoveryService, RuntimeEndpointSummary
 
+# Where the ground computer pins the aircraft identity (III_GC_EXPECTED_*); the
+# launcher passes the actual path as III_GC_ENV_FILE.
+DEFAULT_PIN_FILE = "~/.config/iii-ground-control.env"
+# Pi runtime profiles that `iii host provision --profile` selects.
+PROVISIONED_PROFILES = frozenset({"real", "opti_track", "hil"})
+
 
 class TargetSelectionRequest(ContractModel):
     endpoint_id: str
@@ -48,6 +54,7 @@ class RuntimeTargetManager:
         expected_runtime_id: str | None = None,
         expected_system_id: str | None = None,
         expected_profile: str | None = None,
+        pin_file: str | None = None,
     ):
         self.discovery = discovery
         self.identity_client = identity_client or HttpRuntimeIdentityClient()
@@ -55,6 +62,7 @@ class RuntimeTargetManager:
         self.expected_runtime_id = expected_runtime_id
         self.expected_system_id = expected_system_id
         self.expected_profile = expected_profile
+        self.pin_file = pin_file or DEFAULT_PIN_FILE
         self._lock = RLock()
         self._validated: dict[str, RuntimeEndpointSummary] = {}
         self._selected: RuntimeEndpointSummary | None = None
@@ -103,18 +111,40 @@ class RuntimeTargetManager:
             mismatches.append(
                 f"advertised profile {endpoint.profile!r} != live profile {identity.profile!r}"
             )
+        # The ground computer's own pin: say where it lives and how to change it.
+        pin_updates: list[str] = []
         if self.expected_runtime_id and identity.runtime_id != self.expected_runtime_id:
             mismatches.append(
                 f"expected runtime_id {self.expected_runtime_id!r}, got {identity.runtime_id!r}"
             )
+            pin_updates.append(f"III_GC_EXPECTED_RUNTIME_ID={identity.runtime_id}")
         if self.expected_system_id and identity.host_label != self.expected_system_id:
             mismatches.append(
                 f"expected system_id {self.expected_system_id!r}, got {identity.host_label!r}"
             )
+            pin_updates.append(f"III_GC_EXPECTED_SYSTEM_ID={identity.host_label}")
         if self.expected_profile and identity.profile != self.expected_profile:
             mismatches.append(f"expected profile {self.expected_profile!r}, got {identity.profile!r}")
+            pin_updates.append(f"III_GC_EXPECTED_PROFILE={identity.profile}")
         if mismatches:
-            raise ValueError("runtime target identity mismatch: " + "; ".join(mismatches))
+            message = "runtime target identity mismatch: " + "; ".join(mismatches)
+            if pin_updates:
+                message += (
+                    f". This ground computer pins the aircraft in {self.pin_file}. If this is "
+                    f"the intended aircraft (for example re-provisioned with another profile), "
+                    f"set {' and '.join(pin_updates)} in that file and run 'iii gc restart'"
+                )
+                # Provisioning moves only the profile pin, for the same aircraft.
+                if (
+                    pin_updates == [f"III_GC_EXPECTED_PROFILE={identity.profile}"]
+                    and identity.profile in PROVISIONED_PROFILES
+                ):
+                    message += (
+                        f"; 'iii host provision --profile {identity.profile}' run from this "
+                        "computer updates the profile pin itself"
+                    )
+                message += "."
+            raise ValueError(message)
 
     def select(self, endpoint_id: str) -> RuntimeTargetState:
         with self._lock:

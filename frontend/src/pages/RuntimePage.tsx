@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   DisabledControl,
@@ -9,7 +9,11 @@ import {
 } from "../components";
 import type { CommandResponse } from "../generated/contracts";
 import type { RuntimeCommandDispatcher } from "../api/commands";
-import type { RuntimeStoreState } from "../state";
+import { runtimeProfile, type RuntimeStoreState } from "../state";
+import { Px4LogDownloadBanner } from "./FlightDataPage";
+import { px4RebootActive } from "../format/px4Reboot";
+import { lifecycleOperation, operationActive } from "../format/lifecycle";
+import { LifecycleProgressPanel } from "./LifecycleProgress";
 
 const RUNTIME_COMMANDS = {
   boot: "runtime.boot",
@@ -44,6 +48,11 @@ type RuntimeInventoryRow = {
 export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefined }: RuntimePageProps) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [coldRestart, setColdRestart] = useState(false);
+  // The system daemon refuses stop, restart and shutdown while PX4 reports the
+  // aircraft armed or in the air (real, opti_track); force overrides only a
+  // state PX4 has not reported, never an armed or flying aircraft.
+  const [forceUnknownState, setForceUnknownState] = useState(false);
+  const forced = forceUnknownState ? { force: true } : {};
   const [refreshedNodes, setRefreshedNodes] = useState<RuntimeInventoryRow[] | null>(null);
   const [refreshedServices, setRefreshedServices] = useState<RuntimeInventoryRow[] | null>(null);
   const [selectedNodes, setSelectedNodes] = useState<string[]>([]);
@@ -64,8 +73,20 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
   const serviceMutationDisabledReason = runtimeSafetyDisabledReason(state);
   const parameterRestartDisabledReason = parameterColdRestartDisabledReason(state);
   const pendingConstantNames = configurationPendingConstantNames(state);
-  const mutationBusyReason = pendingMutation ? "A runtime lifecycle command is pending." : undefined;
+  // A running operation (also one started from the CLI or another GUI)
+  // blocks the next one; the daemon would only queue it.
+  const runningOperation = lifecycleOperation(state.domains.system);
+  const mutationBusyReason = pendingMutation
+    ? "A runtime lifecycle command is pending."
+    : operationActive(runningOperation)
+      ? `${runningOperation?.title} is running; its steps are shown below.`
+      : undefined;
   const gated = (reason?: string | null) => mutationBusyReason ?? reason ?? undefined;
+  // The inventory refresh calls the latest dispatcher through an effect event:
+  // an effect keyed on the dispatcher was torn down whenever its identity
+  // changed, which discarded the in-flight refresh (tables stuck on
+  // "Loading...") and cleared the interval before it ever fired.
+  const dispatchInventoryCommand = useEffectEvent((commandId: string) => dispatchCommand(commandId));
   useEffect(() => {
     if (readDisabledReason) {
       return undefined;
@@ -79,9 +100,9 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       setInventoryLoading(true);
       try {
         const results = await Promise.allSettled([
-          dispatchCommand(RUNTIME_COMMANDS.status),
-          dispatchCommand(RUNTIME_COMMANDS.listEntities),
-          dispatchCommand(RUNTIME_COMMANDS.listServices),
+          dispatchInventoryCommand(RUNTIME_COMMANDS.status),
+          dispatchInventoryCommand(RUNTIME_COMMANDS.listEntities),
+          dispatchInventoryCommand(RUNTIME_COMMANDS.listServices),
         ]);
         if (cancelled) {
           return;
@@ -112,7 +133,7 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
       cancelled = true;
       clearInterval(refreshTimer);
     };
-  }, [dispatchCommand, readDisabledReason]);
+  }, [readDisabledReason]);
 
   async function runCommand(commandId: string, parameters?: Record<string, unknown>) {
     const key = `${commandId}:${JSON.stringify(parameters ?? {})}`;
@@ -172,8 +193,15 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
             <dt>Profile</dt>
             <dd>{profile(state)}</dd>
           </div>
+          <div>
+            <dt>III</dt>
+            <dd>{iiiStateLabel(state.domains.system?.iii_state)}</dd>
+          </div>
         </dl>
+        <Px4LogDownloadBanner flightData={state.domains.flight_data} />
       </section>
+
+      <LifecycleProgressPanel system={state.domains.system} />
 
       <section className="workflow-section">
         <div className="workflow-section__heading">
@@ -181,7 +209,7 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
           <span>{pendingConstantNames.length} pending</span>
         </div>
         <p className="control-hint">
-          Restarts every managed III node except the configuration server, then confirms persisted constant values are active.
+          Boot-only values are read only when a process starts, so this restarts III cold (shutdown and boot, the open flight continues, then start; the configuration server restarts with its journal intact), then confirms the persisted constant values are active. The stack runs afterwards, also when it was stopped.
         </p>
         {pendingConstantNames.length > 0 ? <p>{pendingConstantNames.join(", ")}</p> : null}
         <PressAndHoldButton
@@ -198,7 +226,14 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
             <DisabledControl reason={gated(runtimeMutationReasons.restart)}><input aria-label="Cold restart" id="runtime-cold-restart" type="checkbox" disabled={Boolean(gated(runtimeMutationReasons.restart))} checked={coldRestart} onChange={(event) => setColdRestart(event.target.checked)} /></DisabledControl>
             Cold restart
           </label>
+          <label className="check-field" htmlFor="runtime-force-unknown-state" title="On real and opti_track the aircraft refuses stop, restart and shutdown while PX4 reports it armed or in the air. This overrides only a vehicle state PX4 has not reported (no PX4 link), never an armed or flying aircraft.">
+            <input aria-label="Override an unknown vehicle state" id="runtime-force-unknown-state" type="checkbox" checked={forceUnknownState} onChange={(event) => setForceUnknownState(event.target.checked)} />
+            Override an unknown vehicle state
+          </label>
         </div>
+        <p className="control-hint">
+          Boot, start and single-entity commands always run: they are in-flight recovery actions. Stop, restart and shutdown of the whole stack, and stopping the DDS agent or the arming authority, are refused while PX4 reports the aircraft armed or in the air.
+        </p>
         <div className="command-grid runtime-mutation-grid">
           <PressAndHoldButton
             label="Boot"
@@ -212,17 +247,17 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
           />
           <PressAndHoldButton
             label="Stop"
-            onConfirm={() => void runCommand(RUNTIME_COMMANDS.stop)}
+            onConfirm={() => void runCommand(RUNTIME_COMMANDS.stop, forceUnknownState ? forced : undefined)}
             disabledReason={gated(runtimeMutationReasons.stop)}
           />
           <PressAndHoldButton
             label="Restart"
-            onConfirm={() => void runCommand(RUNTIME_COMMANDS.restart, { cold: coldRestart })}
+            onConfirm={() => void runCommand(RUNTIME_COMMANDS.restart, { cold: coldRestart, ...forced })}
             disabledReason={gated(runtimeMutationReasons.restart)}
           />
           <PressAndHoldButton
             label="Shutdown"
-            onConfirm={() => void runCommand(RUNTIME_COMMANDS.shutdown)}
+            onConfirm={() => void runCommand(RUNTIME_COMMANDS.shutdown, forceUnknownState ? forced : undefined)}
             disabledReason={gated(runtimeMutationReasons.shutdown)}
           />
         </div>
@@ -239,13 +274,13 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
           <button type="button" disabled={selectedNodeIds.length === 0} onClick={() => setSelectedNodes([])}>Clear selection</button>
           <label className="check-field"><input type="checkbox" checked={includeDependencies} onChange={(event) => setIncludeDependencies(event.target.checked)} />Include dependencies</label>
           <PressAndHoldButton label={`Start ${selectedNodeIds.length} selected`} disabledReason={gated(readDisabledReason ?? (selectedNodeIds.length ? undefined : "Select at least one entity."))} onConfirm={() => void runCommand(RUNTIME_COMMANDS.start, { select_nodes: selectedNodeIds, activate: true, include_dependencies: includeDependencies })} />
-          <PressAndHoldButton label={`Stop ${selectedNodeIds.length} selected`} disabledReason={gated(readDisabledReason ?? (selectedNodeIds.length ? undefined : "Select at least one entity."))} onConfirm={() => void runCommand(RUNTIME_COMMANDS.stop, { select_nodes: selectedNodeIds, cleanup: true, include_dependencies: includeDependencies })} />
-          <PressAndHoldButton label={`Restart ${selectedNodeIds.length} selected`} disabledReason={gated(readDisabledReason ?? (selectedNodeIds.length ? undefined : "Select at least one entity."))} onConfirm={() => void runCommand(RUNTIME_COMMANDS.restart, { select_nodes: selectedNodeIds, cold: coldRestart, include_dependencies: includeDependencies })} />
-          <PressAndHoldButton label={`Shutdown ${selectedNodeIds.length} selected`} disabledReason={gated(readDisabledReason ?? (selectedNodeIds.length ? undefined : "Select at least one entity."))} onConfirm={() => void runCommand(RUNTIME_COMMANDS.shutdown, { select_nodes: selectedNodeIds, include_dependencies: includeDependencies })} />
+          <PressAndHoldButton label={`Stop ${selectedNodeIds.length} selected`} disabledReason={gated(readDisabledReason ?? (selectedNodeIds.length ? undefined : "Select at least one entity."))} onConfirm={() => void runCommand(RUNTIME_COMMANDS.stop, { select_nodes: selectedNodeIds, cleanup: true, include_dependencies: includeDependencies, ...forced })} />
+          <PressAndHoldButton label={`Restart ${selectedNodeIds.length} selected`} disabledReason={gated(readDisabledReason ?? (selectedNodeIds.length ? undefined : "Select at least one entity."))} onConfirm={() => void runCommand(RUNTIME_COMMANDS.restart, { select_nodes: selectedNodeIds, cold: coldRestart, include_dependencies: includeDependencies, ...forced })} />
+          <PressAndHoldButton label={`Shutdown ${selectedNodeIds.length} selected`} disabledReason={gated(readDisabledReason ?? (selectedNodeIds.length ? undefined : "Select at least one entity."))} onConfirm={() => void runCommand(RUNTIME_COMMANDS.shutdown, { select_nodes: selectedNodeIds, include_dependencies: includeDependencies, ...forced })} />
         </div>
         {inventoryLoading && refreshedNodes === null ? <p role="status">Loading managed entities...</p> : null}
         {inventoryError ? <p className="control-reason" role="alert">Inventory refresh failed: {inventoryError}</p> : null}
-        <InventoryTable kind="entity" rows={nodes} page={nodePage} onPageChange={setNodePage} selected={selectedNodeIds} onSelectedChange={setSelectedNodes} onOpenLogs={onOpenLogs} disabledReason={gated(readDisabledReason)} includeDependencies={includeDependencies} coldRestart={coldRestart} runCommand={runCommand} />
+        <InventoryTable kind="entity" rows={nodes} page={nodePage} onPageChange={setNodePage} selected={selectedNodeIds} onSelectedChange={setSelectedNodes} onOpenLogs={onOpenLogs} disabledReason={gated(readDisabledReason)} includeDependencies={includeDependencies} coldRestart={coldRestart} forced={forced} runCommand={runCommand} />
       </section>
 
       <section className="workflow-section">
@@ -254,7 +289,7 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
           <div className="inline-actions"><span>Auto-refreshing every {INVENTORY_AUTO_REFRESH_INTERVAL_MS / 1000}s</span><button type="button" disabled={inventoryLoading} onClick={() => void refreshInventory(dispatchCommand, setRefreshedNodes, setRefreshedServices, setInventoryError, setInventoryLoading)}>Refresh</button></div>
         </div>
         {inventoryLoading && refreshedServices === null ? <p role="status">Loading daemon services...</p> : null}
-        <InventoryTable kind="service" rows={services} page={servicePage} onPageChange={setServicePage} onOpenLogs={onOpenLogs} disabledReason={gated(serviceMutationDisabledReason)} includeDependencies={false} coldRestart={false} runCommand={runCommand} />
+        <InventoryTable kind="service" rows={services} page={servicePage} onPageChange={setServicePage} onOpenLogs={onOpenLogs} disabledReason={gated(serviceMutationDisabledReason)} includeDependencies={false} coldRestart={false} forced={forced} runCommand={runCommand} />
       </section>
 
       <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
@@ -262,9 +297,22 @@ export function RuntimePage({ state, dispatchCommand, onOpenLogs = () => undefin
   );
 }
 
+function iiiStateLabel(value: string | null | undefined): string {
+  switch (value) {
+    case "running":
+      return "running";
+    case "stopped":
+      return "stopped";
+    case "transition":
+      return "starting or stopping";
+    default:
+      return "unknown";
+  }
+}
+
 const INVENTORY_PAGE_SIZE = 10;
 
-function InventoryTable({ kind, rows, page, onPageChange, selected = [], onSelectedChange, onOpenLogs, disabledReason, includeDependencies, coldRestart, runCommand }: {
+function InventoryTable({ kind, rows, page, onPageChange, selected = [], onSelectedChange, onOpenLogs, disabledReason, includeDependencies, coldRestart, forced = {}, runCommand }: {
   kind: "entity" | "service";
   rows: RuntimeInventoryRow[];
   page: number;
@@ -275,6 +323,7 @@ function InventoryTable({ kind, rows, page, onPageChange, selected = [], onSelec
   disabledReason?: string;
   includeDependencies: boolean;
   coldRestart: boolean;
+  forced?: { force?: boolean };
   runCommand: (commandId: string, parameters?: Record<string, unknown>) => Promise<void>;
 }) {
   const pages = Math.max(1, Math.ceil(rows.length / INVENTORY_PAGE_SIZE));
@@ -300,8 +349,8 @@ function InventoryTable({ kind, rows, page, onPageChange, selected = [], onSelec
               <th scope="row">{row.id}</th><td>{row.state ?? "unknown"}</td>
               <td><div className="table-actions">
                 <PressAndHoldButton label={kind === "service" ? "Start service" : "Start"} disabledReason={reasons.start} onConfirm={() => void runCommand(commands[0], { ...parameters, activate: true })} />
-                <PressAndHoldButton label={kind === "service" ? "Stop service" : "Stop"} disabledReason={reasons.stop} onConfirm={() => void runCommand(commands[1], { ...parameters, cleanup: true })} />
-                <PressAndHoldButton label={kind === "service" ? "Restart service" : "Restart"} disabledReason={reasons.restart} onConfirm={() => void runCommand(commands[2], { ...parameters, cold: coldRestart })} />
+                <PressAndHoldButton label={kind === "service" ? "Stop service" : "Stop"} disabledReason={reasons.stop} onConfirm={() => void runCommand(commands[1], { ...parameters, cleanup: true, ...forced })} />
+                <PressAndHoldButton label={kind === "service" ? "Restart service" : "Restart"} disabledReason={reasons.restart} onConfirm={() => void runCommand(commands[2], { ...parameters, cold: coldRestart, ...forced })} />
                 <button type="button" onClick={() => onOpenLogs(row.id)}>Logs</button>
               </div></td>
             </tr>;
@@ -390,14 +439,18 @@ function runtimeMutationDisabledReasons(state: RuntimeStoreState): RuntimeMutati
 
   const booted = state.domains.system?.booted;
   const running = state.domains.system?.active;
+  // The system daemon refuses them while the flight controller reboots.
+  const rebooting = px4RebootActive(state.domains.flight_data)
+    ? "The flight controller is rebooting; boot, start and restart wait until PX4 is back."
+    : undefined;
   return {
-    boot: booted === false ? undefined : booted === true ? "System is already booted." : "Boot state is unknown.",
+    boot: booted === false ? rebooting : booted === true ? "System is already booted." : "Boot state is unknown.",
     shutdown: booted === true ? undefined : booted === false ? "System is not booted." : "Boot state is unknown.",
     start:
       booted !== true
         ? "Boot system before starting."
         : running === false
-          ? undefined
+          ? rebooting
           : running === true
             ? "System is already running."
             : "Running state is unknown.",
@@ -413,7 +466,7 @@ function runtimeMutationDisabledReasons(state: RuntimeStoreState): RuntimeMutati
       booted !== true
         ? "System is not booted."
         : running === true
-          ? undefined
+          ? rebooting
           : running === false
             ? "System is not running."
             : "Running state is unknown.",
@@ -454,11 +507,14 @@ function parameterColdRestartDisabledReason(state: RuntimeStoreState): string | 
 }
 
 function commandResponseToResult(response: CommandResponse): CommandResult {
+  // A daemon refusal while the newest PX4 log downloads carries the file,
+  // the progress and the time left in its message.
+  const message = response.rejection?.message ?? response.message ?? daemonResultSummary(response.result) ?? response.command_id;
   return {
     id: response.request_id,
     severity: response.accepted ? "success" : "danger",
     title: response.accepted ? "Command accepted" : "Command rejected",
-    message: response.rejection?.message ?? response.message ?? daemonResultSummary(response.result) ?? response.command_id,
+    message,
     timestamp: response.timestamp,
   };
 }
@@ -589,8 +645,16 @@ function normalizeRows(raw: unknown): RuntimeInventoryRow[] {
     .filter((item): item is RuntimeInventoryRow => item !== null);
 }
 
+// A daemon service's own state (ready, starting, not_ready, stopped, exited)
+// with what it waits for: a service still starting is never shown as dead.
+function serviceStateText(record: Record<string, unknown>): string | undefined {
+  if (typeof record.state !== "string" || !("state_detail" in record)) return undefined;
+  const state = record.state.replace("_", " ");
+  return typeof record.state_detail === "string" && record.state !== "ready" ? `${state} (${record.state_detail})` : state;
+}
+
 function rowState(record: Record<string, unknown>): Omit<RuntimeInventoryRow, "id"> {
-  const state = record.state ?? record.status ?? record.reason;
+  const state = serviceStateText(record) ?? record.state ?? record.status ?? record.reason;
   const alive = typeof record.alive === "boolean" ? record.alive : undefined;
   const ready = typeof record.ready === "boolean" ? record.ready : undefined;
   const derivedState =
@@ -607,8 +671,7 @@ function rowState(record: Record<string, unknown>): Omit<RuntimeInventoryRow, "i
 }
 
 function profile(state: RuntimeStoreState): string {
-  const rawProfile = state.domains.system?.latest?.profile ?? state.domains.simulation?.profile;
-  return typeof rawProfile === "string" ? rawProfile : "sim";
+  return runtimeProfile(state) ?? "sim";
 }
 
 function boolText(value: boolean | null | undefined): string {

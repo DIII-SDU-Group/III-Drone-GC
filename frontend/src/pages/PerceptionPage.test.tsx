@@ -77,8 +77,26 @@ describe("PerceptionPage", () => {
     expect(screen.getByText("Stored overview loaded")).toBeInTheDocument();
     expect(screen.getAllByText("available").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Line count: 4")).toBeInTheDocument();
-    const projection = screen.getByRole("img", { name: "powerline_orthogonal map" });
+    // No power line yet: the projection is the top-down world x/y view.
+    const projection = screen.getByRole("img", { name: "top_down map" });
     expect(projection).toBeInTheDocument();
+    expect(projection).toHaveTextContent("World x (m)");
+    expect(projection).toHaveTextContent("World y (m)");
+    expect(projection).not.toHaveTextContent("Lateral offset");
+  });
+
+  it("draws the power-line projection with lateral and vertical offsets once a power line exists", () => {
+    const withPowerline = state();
+    withPowerline.domains.map = {
+      freshness: "fresh",
+      source_availability: "available",
+      active_projection: "powerline_orthogonal",
+      frame: { status: "available", reference_source: "live_perception", projection: "powerline_orthogonal" },
+      live_conductors: [{ conductor_id: "live-a", source: "live_perception", source_status: "available", points: [{ x: 1, y: 5 }] }],
+    };
+    render(<PerceptionPage state={withPowerline} dispatchCommand={vi.fn()} />);
+
+    const projection = screen.getByRole("img", { name: "powerline_orthogonal map" });
     expect(projection).toHaveTextContent("Lateral offset (m)");
     expect(projection).toHaveTextContent("Vertical offset (m)");
   });
@@ -89,7 +107,7 @@ describe("PerceptionPage", () => {
 
     render(<PerceptionPage state={disconnected} dispatchCommand={vi.fn()} />);
 
-    const projection = screen.getByRole("img", { name: "powerline_orthogonal map" });
+    const projection = screen.getByRole("img", { name: "top_down map" });
     expect(projection.closest("figure")).toHaveClass("map-view--stale");
     expect(projection.closest("figure")).toHaveTextContent("STALE");
   });
@@ -178,6 +196,24 @@ describe("PerceptionPage", () => {
     expect(screen.getByRole("button", { name: "Freeze mapper" })).toBeDisabled();
   });
 
+  it("disables perception and overview controls with the reason when the profile lacks them", () => {
+    const dispatchCommand = vi.fn();
+    const restricted = state();
+    restricted.domains.system = {
+      capabilities: { profile: "opti_track", perception_available: false, overviews_available: false },
+    };
+    render(<PerceptionPage state={restricted} dispatchCommand={dispatchCommand} />);
+
+    const perception = "Powerline perception is not available in the opti_track profile.";
+    const overview = "Overview capture is not available in the opti_track profile.";
+    expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([perception, overview]);
+    expect(screen.getByRole("button", { name: "Start mapper" })).toHaveAccessibleDescription(perception);
+    expect(screen.getByRole("button", { name: "Store approved overview" })).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: "Capture endpoint" })[0]).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Start mapper" }));
+    expect(dispatchCommand).not.toHaveBeenCalled();
+  });
+
   it("shows command rejections from the runtime", async () => {
     vi.useFakeTimers();
     const dispatchCommand = vi.fn().mockResolvedValue({
@@ -220,5 +256,45 @@ describe("PerceptionPage", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Clear pylon overview" }));
     act(() => vi.advanceTimersByTime(1500));
     expect(dispatchCommand).toHaveBeenCalledWith("pylon.overview.clear", undefined);
+  });
+
+  it("shows how each overview was captured, warns when it is old, and clears the powerline overview", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-04T23:00:00Z"));
+    const populated = state();
+    populated.domains.powerline = {
+      ...populated.domains.powerline!,
+      stored_overview_valid: true,
+      stored_overview_profile: "real",
+      stored_overview_capture: {
+        captured_at: "2026-12-04T09:00:00Z",
+        profile: "real",
+        gnss_fix: "RTK fixed",
+        gnss_eph_m: 0.014,
+        gnss_epv_m: 0.021,
+        flight_id: "2026-12-04T08-58-01Z",
+      },
+      stored_overview_world_origin: { valid: true, ref_timestamp_us: 5000000, ref_lat_deg: 55.3675, ref_lon_deg: 10.4312, ref_alt_m: 12 },
+      overview_capture_max_age_s: 12 * 3600,
+      pylon_overview: {
+        ...populated.domains.powerline!.pylon_overview,
+        pylon_count: 1,
+        pylon_ids: [1],
+        pylons: [{ id: 1, x: 2, y: 3 }],
+        captures: [{ captured_at: "2026-12-04T22:00:00Z", profile: "real", gnss_fix: "RTK fixed", gnss_eph_m: 0.02, gnss_epv_m: 0.03 }],
+      },
+    };
+    const dispatchCommand = vi.fn().mockResolvedValue({ request_id: "clear-1", command_id: "powerline.overview.clear", accepted: true });
+    render(<PerceptionPage state={populated} dispatchCommand={dispatchCommand} />);
+
+    expect(screen.getByText(/2026-12-04 09:00:00 UTC \(14\.0 h ago\); real; RTK fixed, eph 0\.01 m/)).toBeInTheDocument();
+    expect(screen.getByText(/Captured 2026-12-04 22:00:00 UTC \(60 min ago\)/)).toBeInTheDocument();
+    expect(screen.getByText("55.3675000, 10.4312000, 12.00 m")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Power-line overview captured 14.0 h ago");
+    expect(screen.getByRole("alert")).toHaveTextContent("Captured in an earlier base session? Recapture");
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Clear powerline overview" }));
+    act(() => vi.advanceTimersByTime(1500));
+    expect(dispatchCommand).toHaveBeenCalledWith("powerline.overview.clear", undefined);
   });
 });

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigurationManifest } from "../generated/contracts";
@@ -144,9 +144,129 @@ describe("ConfigurationPage", () => {
 
     expect(dispatchCommand).toHaveBeenCalledWith("configuration.apply", {
       edits: [{ node_id: "controller", name: "/control/gains/p", value: 2.5 }],
+      expected_revision: 0,
     });
     expect(await screen.findByRole("status")).toHaveTextContent("1 parameter edit applied");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("edits a float whose value is whole as a float (matching_line_max_dist to 3.0)", async () => {
+    const dispatchCommand = vi.fn().mockResolvedValue(accepted());
+    const withWholeFloat = state();
+    const manifest = withWholeFloat.domains.configuration!.latest!.manifest as ConfigurationManifest;
+    manifest.nodes![0].groups![0].parameters!.push(
+      {
+        node_id: "controller",
+        group_id: "gains",
+        name: "/perception/pl_mapper/matching_line_max_dist",
+        value_type: "float",
+        current_value: 2,
+        loaded_value: 2,
+        default_value: 2,
+        constraints: { minimum: 0.1 },
+        restart_required: "none",
+      },
+      {
+        node_id: "controller",
+        group_id: "gains",
+        name: "/control/weights",
+        value_type: "float_array",
+        current_value: [1, 2],
+        loaded_value: [1, 2],
+        default_value: [1, 2],
+        restart_required: "none",
+      },
+    );
+    render(<ConfigurationPage state={withWholeFloat} dispatchCommand={dispatchCommand} />);
+    const input = screen.getByLabelText("/perception/pl_mapper/matching_line_max_dist") as HTMLInputElement;
+    const row = input.closest("tr") as HTMLElement;
+
+    expect(input.value).toBe("2.0");
+    expect(input).toHaveAttribute("type", "number");
+    // Not whole steps from the 0.1 minimum: 3.0 is a valid value.
+    expect(input).toHaveAttribute("step", "any");
+    expect((screen.getByLabelText("/control/weights") as HTMLInputElement).value).toBe("1.0, 2.0");
+
+    fireEvent.change(input, { target: { value: "3.0" } });
+    expect(input.validity.valid).toBe(true);
+    expect(within(row).queryByText(/must be/)).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+
+    expect(dispatchCommand).toHaveBeenCalledWith("configuration.apply", {
+      edits: [{ node_id: "controller", name: "/perception/pl_mapper/matching_line_max_dist", value: 3 }],
+      expected_revision: 0,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("1 parameter edit applied");
+  });
+
+  it("edits a bool array as booleans", async () => {
+    const dispatchCommand = vi.fn().mockResolvedValue(accepted());
+    const withFlags = state();
+    const manifest = withFlags.domains.configuration!.latest!.manifest as ConfigurationManifest;
+    manifest.nodes![0].groups![0].parameters!.push({
+      node_id: "controller",
+      group_id: "gains",
+      name: "/control/axis_enabled",
+      value_type: "bool_array",
+      current_value: [true, false, true],
+      loaded_value: [true, false, true],
+      default_value: [true, false, true],
+      restart_required: "none",
+    });
+    render(<ConfigurationPage state={withFlags} dispatchCommand={dispatchCommand} />);
+    const input = screen.getByLabelText("/control/axis_enabled") as HTMLInputElement;
+    const row = input.closest("tr") as HTMLElement;
+
+    expect(input.value).toBe("true, false, true");
+    expect(within(row).getByText("bool_array")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "true, yes" } });
+    expect(row.querySelector("p.control-reason")).toHaveTextContent("Array must contain only true or false.");
+    expect(within(row).getByRole("button", { name: "Apply" })).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: "false, False, TRUE" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+
+    expect(dispatchCommand).toHaveBeenCalledWith("configuration.apply", {
+      edits: [{ node_id: "controller", name: "/control/axis_enabled", value: [false, false, true] }],
+      expected_revision: 0,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("1 parameter edit applied");
+  });
+
+  it("refuses a decimal for an integer parameter", () => {
+    const withInteger = state();
+    const manifest = withInteger.domains.configuration!.latest!.manifest as ConfigurationManifest;
+    manifest.nodes![0].groups![0].parameters!.push({
+      node_id: "controller",
+      group_id: "gains",
+      name: "/control/window",
+      value_type: "integer",
+      current_value: 4,
+      loaded_value: 4,
+      default_value: 4,
+      restart_required: "none",
+    });
+    render(<ConfigurationPage state={withInteger} dispatchCommand={vi.fn()} />);
+    const input = screen.getByLabelText("/control/window");
+    const row = input.closest("tr") as HTMLElement;
+
+    expect(input).toHaveAttribute("step", "1");
+    fireEvent.change(input, { target: { value: "4.5" } });
+
+    expect(row.querySelector("p.control-reason")).toHaveTextContent("Value must be an integer.");
+    expect(within(row).getByRole("button", { name: "Apply" })).toBeDisabled();
+  });
+
+  it("says which applied values wait for their node because the stack is stopped", async () => {
+    const summary = "1 saved and taken when their node starts (no running node declares /control/gains/p)";
+    const dispatchCommand = vi.fn().mockResolvedValue({ ...accepted(), message: summary });
+    render(<ConfigurationPage state={state()} dispatchCommand={dispatchCommand} />);
+    const row = screen.getByText("/control/gains/p").closest("tr") as HTMLElement;
+
+    fireEvent.change(within(row).getByLabelText("/control/gains/p"), { target: { value: "2.5" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(summary);
   });
 
   it("validates staged edits and supports batch reset", () => {
@@ -204,15 +324,61 @@ describe("ConfigurationPage", () => {
     });
   });
 
-  it("wires download immediately and load/default with press-and-hold", () => {
+  it("downloads a snapshot's YAML from the runtime under its file name", async () => {
+    const content = "/**:\n  ros__parameters:\n    /control/example: 1.0\n";
+    const dispatchCommand = vi.fn().mockResolvedValue({
+      ...accepted("configuration.snapshot.download"),
+      result: { snapshot: { snapshot_id: "snapshots/tuned.yaml", content, content_sha256: "sha" } },
+    });
+    const blobs: Blob[] = [];
+    const savedFileNames: string[] = [];
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      blobs.push(blob);
+      return "blob:snapshot";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      savedFileNames.push(this.download);
+    });
+    try {
+      render(<ConfigurationPage state={state()} dispatchCommand={dispatchCommand} />);
+
+      expect(screen.queryByText("Capture on GC host")).not.toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole("button", { name: "Download" })[1]);
+
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      expect(dispatchCommand).toHaveBeenCalledWith("configuration.snapshot.download", { snapshot_id: "snapshots/tuned.yaml" });
+      expect(savedFileNames).toEqual(["tuned.yaml"]);
+      expect(blobs[0].type).toBe("application/x-yaml");
+      expect(await blobs[0].text()).toBe(content);
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+  });
+
+  it("reports a snapshot download without YAML content instead of saving a file", async () => {
+    const dispatchCommand = vi.fn().mockResolvedValue(accepted("configuration.snapshot.download"));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    try {
+      render(<ConfigurationPage state={state()} dispatchCommand={dispatchCommand} />);
+
+      fireEvent.click(screen.getAllByRole("button", { name: "Download" })[0]);
+
+      expect(await screen.findByText(/returned no YAML content/)).toBeInTheDocument();
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+    }
+  });
+
+  it("keeps load and set-default press-and-hold", () => {
     vi.useFakeTimers();
     const dispatchCommand = vi.fn().mockResolvedValue(accepted("configuration.snapshot.load"));
     render(<ConfigurationPage state={state()} dispatchCommand={dispatchCommand} />);
-
-    fireEvent.click(screen.getAllByRole("button", { name: "Download" })[0]);
-    expect(dispatchCommand).toHaveBeenCalledWith("configuration.snapshot.download", {
-      snapshot_id: "tracked/default.yaml",
-    });
 
     fireEvent.pointerDown(screen.getAllByRole("button", { name: "Load" })[1]);
     act(() => vi.advanceTimersByTime(1500));
@@ -227,8 +393,8 @@ describe("ConfigurationPage", () => {
     expect(screen.getByText("Setting a default while runtime is active affects the next load or restart.")).toBeInTheDocument();
   });
 
-  it("disables writes in Mission mode while read-only download remains available", () => {
-    const dispatchCommand = vi.fn().mockResolvedValue(accepted("configuration.snapshot.download"));
+  it("disables writes in Mission mode while snapshot downloads remain available", () => {
+    const dispatchCommand = vi.fn();
     render(
       <ConfigurationPage
         state={state({ domains: { mission: { mission_state: "active", latest: {}, freshness: "fresh" }, configuration: state().domains.configuration } })}
@@ -239,11 +405,10 @@ describe("ConfigurationPage", () => {
     expect(screen.getAllByText("configuration writes are disabled in Mission mode").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Save snapshot" })).toBeDisabled();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Download" })[0]);
-
-    expect(dispatchCommand).toHaveBeenCalledWith("configuration.snapshot.download", {
-      snapshot_id: "tracked/default.yaml",
-    });
+    for (const download of screen.getAllByRole("button", { name: "Download" })) {
+      expect(download).toBeEnabled();
+    }
+    expect(dispatchCommand).not.toHaveBeenCalled();
   });
 
   it("distinguishes active, local, and persisted constant values and links to Runtime", () => {
@@ -251,6 +416,7 @@ describe("ConfigurationPage", () => {
     const manifest = pending.domains.configuration?.latest?.manifest as ConfigurationManifest;
     manifest.status!.pending_restart = true;
     manifest.status!.pending_constant_names = ["/control/static_frame"];
+    manifest.status!.pending_boot_values = { "/control/static_frame": "odom" };
     const parameter = manifest.nodes![0].groups![0].parameters![1];
     parameter.constant = true;
     parameter.active_value = "map";
@@ -266,11 +432,39 @@ describe("ConfigurationPage", () => {
       />,
     );
 
-    expect(screen.getAllByText("Only valid after system restart").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Pending until III restarts").length).toBeGreaterThan(0);
+    expect(screen.getByText(/read when III boots: Apply pending constants on the Runtime page restarts III cold/)).toBeInTheDocument();
+    expect(screen.getByText(/active map → next odom/)).toBeInTheDocument();
     expect(screen.getAllByText("/control/static_frame").length).toBeGreaterThan(0);
     expect(screen.getByText("odom")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open Runtime" }));
     expect(onOpenRuntime).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces a divergent configuration fault and does not add session controls", () => {
+    const divergent = state();
+    const manifest = divergent.domains.configuration?.latest?.manifest as ConfigurationManifest;
+    manifest.status!.configuration_divergent = true;
+    manifest.status!.divergent_observations = { "/control/gains/p": 1.7 };
+
+    render(<ConfigurationPage state={divergent} dispatchCommand={vi.fn()} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Configuration truth is divergent");
+    expect(screen.queryByRole("button", { name: /session/i })).not.toBeInTheDocument();
+  });
+
+  it("shows mirror degradation without blocking target-durable tuning", () => {
+    const degraded = state();
+    const manifest = degraded.domains.configuration?.latest?.manifest as ConfigurationManifest;
+    manifest.status!.mirror_state = "degraded";
+    manifest.status!.tuning_revision = 7;
+
+    render(<ConfigurationPage state={degraded} dispatchCommand={vi.fn()} />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("GC revision mirror degraded");
+    expect(screen.getByText("degraded; target at revision 7")).toBeInTheDocument();
+    expect(screen.getByLabelText("/control/gains/p")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /session/i })).not.toBeInTheDocument();
   });
 
   it("uses per-parameter server permission and exact rejection reason", () => {

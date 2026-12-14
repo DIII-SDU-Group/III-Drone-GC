@@ -384,6 +384,22 @@ code {
   color: #334658;
 }
 
+.runtime-host {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #c9d4de;
+  border-radius: 8px;
+  background: #f4f7fa;
+  color: #22313f;
+}
+
+.runtime-host--none,
+.runtime-host--invalid {
+  border-color: #b7791f;
+  background: #fff7e6;
+  color: #6b4a0f;
+}
+
 .section-heading {
   display: flex;
   align-items: center;
@@ -550,6 +566,7 @@ code {
 
 .login-form button {
   min-width: 108px;
+  justify-self: end;
   background: #17202a;
   color: #ffffff;
 }
@@ -1398,54 +1415,6 @@ code {
   margin: 0;
 }
 
-.rosbag-form {
-  display: grid;
-  grid-template-columns: minmax(420px, 2fr) minmax(240px, 1fr) repeat(2, auto);
-  align-items: end;
-  gap: 12px;
-}
-
-.rosbag-form label {
-  display: grid;
-  gap: 4px;
-  color: #4f6275;
-  font-size: 0.86rem;
-  font-weight: 800;
-}
-
-.rosbag-form input,
-.rosbag-form select {
-  min-height: 38px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid #637488;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #17202a;
-}
-
-.rosbag-form select[multiple] { min-height: 90px; }
-.rosbag-form select:disabled { opacity: 0.45; }
-
-.rosbag-topic-field {
-  display: grid;
-  gap: 4px;
-}
-
-.rosbag-name-composer {
-  display: grid;
-  grid-template-columns: auto minmax(100px, 1fr) auto;
-  align-items: center;
-  min-height: 38px;
-  overflow: hidden;
-  border: 1px solid #637488;
-  border-radius: 6px;
-  background: #fff;
-}
-
-.rosbag-name-composer code { padding: 0 8px; color: #4f6275; white-space: nowrap; }
-.rosbag-name-composer input { border-width: 0 1px; border-radius: 0; }
-
 .runtime-bulk-actions,
 .table-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .runtime-bulk-actions { margin-bottom: 12px; }
@@ -1454,61 +1423,51 @@ code {
 .inventory-table td:first-child { width: 72px; }
 .inventory-table .table-actions .press-hold { min-width: 76px; }
 
-.rosbag-form .check-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  color: #17202a;
-}
+.px4-log-banner strong { font-size: 1.05rem; }
+.px4-log-banner progress { width: min(420px, 100%); margin-top: 8px; }
+.px4-log-warning { border: 1px solid #9a6700; border-radius: 8px; background: #fff5d6; color: #17202a; padding: 12px 14px; margin-bottom: 12px; }
+.px4-log-warning p { margin: 4px 0 0; }
+.px4-log-warning ul { margin: 6px 0 0; padding-left: 20px; }
 
-.rosbag-form .check-field input {
-  min-height: auto;
-}
-
-.recording-list {
-  display: grid;
-  gap: 8px;
-}
-
-.recording-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px 120px 120px;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid #e1e6ed;
-}
-
-.recording-row p {
-  margin: 4px 0 0;
-  overflow: hidden;
-  color: #4f6275;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recording-row span {
-  color: #334658;
+.flights-table .flight-row--not-flown td { color: #6b7a89; }
+.flights-table .flight-row--selected td { background: #eef6fb; }
+.flight-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
+.flight-badge {
+  padding: 1px 6px;
+  border: 1px solid #c8d1dc;
+  border-radius: 999px;
+  font-size: 0.75rem;
   font-weight: 700;
 }
+.flight-badge--open { border-color: #0f6b3e; color: #0f6b3e; }
+.flight-badge--not-flown { border-color: #8a99a8; color: #4f6275; }
+.flight-badge--cut-off { border-color: #9a6700; color: #8a5a00; }
 
-.recording-row button {
-  min-height: 38px;
-  padding: 8px 10px;
-  border: 1px solid #263645;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #17202a;
-  font-weight: 800;
-  cursor: pointer;
+.segment-timeline { display: grid; gap: 6px; margin: 12px 0; }
+.segment-lane { display: grid; grid-template-columns: 140px minmax(0, 1fr); align-items: center; gap: 8px; }
+.segment-lane__label { color: #4f6275; font-size: 0.82rem; font-weight: 700; }
+.segment-lane__track { position: relative; height: 18px; border-radius: 4px; background: #eef2f6; }
+.segment-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; }
+.segment-bar--ground { background: #8a99a8; }
+.segment-bar--airborne { background: #1473a6; }
+.segment-bar--mission { background: #0f6b3e; }
+.segment-bar--custom_operation { background: #9a6700; }
+.segment-bar--running { opacity: 0.6; }
+.segment-axis { display: flex; justify-content: space-between; margin-left: 148px; color: #4f6275; font-size: 0.78rem; }
+.flight-events ol { margin: 8px 0 0; padding-left: 20px; color: #334658; font-size: 0.85rem; }
+
+@media (max-width: 640px) {
+  .segment-lane { grid-template-columns: minmax(0, 1fr); }
+  .segment-axis { margin-left: 0; }
 }
 
-.recording-row button:disabled {
-  border-color: #8a99a8;
-  background: #eef2f6;
-  color: #637488;
-  cursor: not-allowed;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .log-source-list {
@@ -1794,6 +1753,16 @@ code {
   cursor: pointer;
 }
 
+.custom-operation-mode-actions {
+  grid-template-columns: repeat(2, minmax(0, 320px));
+  margin-top: 10px;
+}
+
+.custom-operation-activation {
+  display: grid;
+  gap: 6px;
+}
+
 .inline-actions {
   display: flex;
   align-items: center;
@@ -1863,6 +1832,11 @@ code {
   color: #17202a;
   text-align: left;
   cursor: pointer;
+}
+
+.status-item--alert {
+  border-color: #9b1c31;
+  background: #fde8ec;
 }
 
 .status-item:hover {
@@ -2103,4 +2077,128 @@ code {
   paint-order: stroke;
   stroke: #ffffff;
   stroke-width: 5px;
+}
+
+.body-alignment__instruction {
+  margin: 0 0 12px;
+}
+
+.body-alignment__progress {
+  height: 10px;
+  margin: 12px 0 8px;
+  overflow: hidden;
+  border: 1px solid #c8d1dc;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.body-alignment__progress span {
+  display: block;
+  height: 100%;
+  background: #0f6b3e;
+  transition: width 0.4s ease;
+}
+
+.body-alignment__hint {
+  margin: 0 0 12px;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.operation-form__frame-hint {
+  margin: 0 0 8px;
+  color: #c8d1dc;
+}
+
+/* A planned flight controller reboot (iii px4 reboot): information, not a fault. */
+.px4-reboot-banner { margin-top: 12px; border: 1px solid #2f5f8a; border-radius: 8px; background: #e6f0fa; color: #17202a; padding: 12px 14px; }
+.px4-reboot-banner--overdue { border-color: #9b1c31; background: #fde8ec; }
+.px4-reboot-banner strong { font-size: 1.05rem; }
+.px4-reboot-banner p { margin: 4px 0 8px; }
+.px4-reboot-stages { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.px4-reboot-stage { display: grid; gap: 2px; min-width: 128px; padding: 6px 10px; border: 1px solid #c8d1dc; border-radius: 6px; background: #ffffff; color: #6b7a89; }
+.px4-reboot-stage span { font-weight: 700; }
+.px4-reboot-stage small { min-height: 1em; font-size: 0.8rem; }
+.px4-reboot-stage--done { border-color: #0f6b3e; background: #e3f8ed; color: #0c5130; }
+.px4-reboot-stage--current { border-color: #2f5f8a; background: #e6f0fa; color: #17202a; }
+.px4-reboot-stage--failed { border-color: #9b1c31; background: #fde8ec; color: #7f1628; }
+.diagnostic-panel--rebooting .diagnostic-panel__heading span { background: #e6f0fa; color: #1d4466; }
+
+/* Magnetic gripper state on the Payload page: armed (waiting for a cable)
+   and latched stand out from open. */
+.gripper-state {
+  font-weight: 700;
+}
+
+.gripper-state--armed,
+.gripper-state--opening {
+  color: #8a5a00;
+}
+
+.gripper-state--closed {
+  color: #1d6b3a;
+}
+
+/* Lifecycle operations step by step (boot, start, stop, restart, shutdown). */
+.lifecycle-progress h4 { margin: 10px 0 4px; font-size: 0.95rem; }
+.lifecycle-state--failed { color: #7f1628; font-weight: 700; }
+.lifecycle-state--succeeded { color: #0c5130; font-weight: 700; }
+.lifecycle-result { margin: 4px 0; color: #0c5130; }
+.lifecycle-warning { margin: 4px 0; padding: 6px 10px; border-left: 3px solid #a86b00; background: #fff6e0; color: #4d3500; }
+.lifecycle-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.lifecycle-step { display: grid; grid-template-columns: 76px minmax(160px, 260px) 1fr 72px; gap: 8px; align-items: baseline; padding: 3px 8px; border-left: 3px solid #c8d1dc; background: #ffffff; color: #6b7a89; }
+.lifecycle-step__state { font-weight: 700; text-transform: uppercase; font-size: 0.75rem; }
+.lifecycle-step__label { font-weight: 600; color: #17202a; overflow-wrap: anywhere; }
+.lifecycle-step__detail { overflow-wrap: anywhere; }
+.lifecycle-step__elapsed { text-align: right; font-variant-numeric: tabular-nums; }
+.lifecycle-step--running { border-left-color: #2f5f8a; background: #e6f0fa; color: #17202a; }
+.lifecycle-step--waiting { border-left-color: #a86b00; background: #fff6e0; color: #4d3500; }
+.lifecycle-step--done { border-left-color: #0f6b3e; color: #0c5130; }
+.lifecycle-step--failed { border-left-color: #9b1c31; background: #fde8ec; color: #7f1628; }
+.lifecycle-step--skipped { color: #9aa6b2; }
+.lifecycle-banner { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border: 1px solid #2f5f8a; border-radius: 8px; background: #e6f0fa; color: #17202a; padding: 10px 14px; }
+.lifecycle-banner span { flex: 1 1 320px; }
+
+/* The selected mission and the mission status, on every page (layout/MissionHeader.tsx). */
+.mission-header {
+  display: grid;
+  grid-template-columns: auto minmax(200px, 1fr) minmax(200px, 1fr);
+  gap: 8px 16px;
+  align-items: stretch;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #263645;
+  border-radius: 8px;
+  background: #ffffff;
+}
+.mission-header__open {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  border: 1px solid #c8d1dc;
+  border-radius: 6px;
+  background: #f5f7fa;
+  cursor: pointer;
+}
+.mission-header__item { display: grid; gap: 2px; padding-left: 10px; border-left: 4px solid #8a99a8; }
+.mission-header__item .eyebrow { margin: 0; }
+.mission-header__item strong { font-size: 1.15rem; overflow-wrap: anywhere; }
+.mission-header__item small { color: #334658; overflow-wrap: anywhere; }
+.mission-header__item--ok { border-left-color: #0f6b3e; }
+.mission-header__item--info { border-left-color: #0f5b7a; }
+.mission-header__item--warning { border-left-color: #9a6700; background: #fff5d6; }
+.mission-header__item--danger { border-left-color: #9b1c31; background: #fde8ec; }
+.mission-header__item--unknown { border-left-color: #8a99a8; }
+.mission-header__refusal {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px 10px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.mission-header__refusal--selection { border-left: 4px solid #9b1c31; background: #fde8ec; }
+.mission-header__refusal--start { border-left: 4px solid #9a6700; background: #fff5d6; }
+@media (max-width: 720px) {
+  .mission-header { grid-template-columns: auto minmax(0, 1fr); }
+  .mission-header__item:last-of-type { grid-column: 2; }
 }

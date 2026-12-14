@@ -266,7 +266,7 @@ export function AppShell({
             onOpenRuntime={() => requestPageChange("runtime")}
           />
         ) : null}
-        {currentPage.id === "flight-data" ? <FlightDataPage state={state} flightDataClient={flightDataClient} /> : null}
+        {currentPage.id === "flight-data" ? <FlightDataPage state={state} flightDataClient={flightDataClient} dispatchCommand={dispatchCommand} /> : null}
         {currentPage.id === "logs" ? <LogsPage state={state} authenticated={state.connection.connected} logsClient={logsClient} /> : null}
         {currentPage.id === "map" ? <MapPage mapState={mapState} /> : null}
         {currentPage.id !== "mission" && currentPage.id !== "dashboard" &&

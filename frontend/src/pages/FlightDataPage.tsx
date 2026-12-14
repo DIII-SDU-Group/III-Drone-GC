@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 
+import type { RuntimeCommandDispatcher } from "../api/commands";
 import type { FlightDataClient } from "../api/flightData";
+import { DisabledControl, ToastRegion, type CommandResult, type ToastMessage } from "../components";
 import { formatBytes } from "../format/bytes";
 import {
+  cutFlightDisabledReason,
   cutHoldLabel,
+  FLIGHT_CUT_COMMAND,
   flightLength,
   flightPx4LogsLabel,
   formatSeconds,
@@ -12,15 +16,26 @@ import {
   px4LogStateLabel,
   utcTime,
 } from "../format/flightData";
-import type { FlightDataDomainState, FlightSegment, FlightSummary, FlightTimeline } from "../generated/contracts";
+import type { CommandResponse, FlightDataDomainState, FlightSegment, FlightSummary, FlightTimeline } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
 
 // Flight data belongs to the system daemon on the runtime host: it opens and
 // closes flights, records each one and, at each cut, lists PX4's logs. This
 // page shows its status and the flights; nothing is started, stopped or
-// downloaded from here. `iii flight-data pull` downloads the flights' PX4 logs
-// and copies the flights off the aircraft.
-export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStoreState; flightDataClient?: FlightDataClient }) {
+// downloaded from here, except "Cut flight" (`flight_data.cut`, as
+// `iii flight-data cut`): the open flight is closed cleanly before a battery
+// swap or switching the aircraft off, refused while armed. `iii flight-data
+// pull` downloads the flights' PX4 logs and copies the flights off the aircraft.
+
+export function FlightDataPage({
+  state,
+  flightDataClient,
+  dispatchCommand,
+}: {
+  state: RuntimeStoreState;
+  flightDataClient?: FlightDataClient;
+  dispatchCommand?: RuntimeCommandDispatcher;
+}) {
   const flightData = state.domains.flight_data;
   const flights = [...(flightData?.flights ?? [])].sort((left, right) => right.id.localeCompare(left.id));
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -50,6 +65,7 @@ export function FlightDataPage({ state, flightDataClient }: { state: RuntimeStor
       <section className="workflow-section">
         <h3>Open Flight</h3>
         <OpenFlight flightData={flightData} />
+        <CutFlight flightData={flightData} dispatchCommand={dispatchCommand} />
       </section>
 
       <section className="workflow-section">
@@ -259,6 +275,67 @@ function lastPulledLabel(pulled: Record<string, unknown> | null | undefined): st
   const size = typeof pulled.size_bytes === "number" ? pulled.size_bytes : typeof pulled.size === "number" ? pulled.size : null;
   const at = typeof pulled.at === "string" ? ` at ${utcTime(pulled.at, true)}` : "";
   return `${file}${flight}${size != null ? ` (${formatBytes(size)})` : ""}${at}`;
+}
+
+function CutFlight({
+  flightData,
+  dispatchCommand,
+}: {
+  flightData: FlightDataDomainState | undefined;
+  dispatchCommand?: RuntimeCommandDispatcher;
+}) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const reason = (busy ? "Cutting the flight..." : cutFlightDisabledReason(flightData, Boolean(dispatchCommand))) ?? undefined;
+
+  async function cut() {
+    if (!dispatchCommand) return;
+    setBusy(true);
+    try {
+      const response = await dispatchCommand(FLIGHT_CUT_COMMAND, note.trim() ? { note: note.trim() } : {});
+      setToasts((current) => [...current, { ...cutResult(response), autoDismissMs: response.accepted ? 4000 : undefined }]);
+      if (response.accepted) setNote("");
+    } catch (error) {
+      setToasts((current) => [
+        ...current,
+        { id: `${FLIGHT_CUT_COMMAND}-error`, severity: "danger", title: "Cut failed", message: error instanceof Error ? error.message : String(error) },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flight-cut">
+      <p className="control-hint">
+        Before a battery swap or switching the aircraft off: close the open flight cleanly (its bag finalized, PX4&apos;s logs listed, the operator&apos;s commands copied) and open the next. Refused while armed, in the air or during a mission.
+      </p>
+      <label>
+        Note{" "}
+        <input type="text" aria-label="Cut note" value={note} maxLength={200} placeholder="battery swap" onChange={(event) => setNote(event.target.value)} />
+      </label>{" "}
+      <DisabledControl reason={reason}>
+        <button type="button" aria-label="Cut flight" disabled={Boolean(reason)} onClick={() => void cut()}>
+          Cut flight
+        </button>
+      </DisabledControl>
+      <ToastRegion toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((toast) => toast.id !== id))} />
+    </div>
+  );
+}
+
+function cutResult(response: CommandResponse): CommandResult {
+  const result = response.result as { closed?: string; opened?: string } | null | undefined;
+  return {
+    id: response.request_id,
+    severity: response.accepted ? "success" : "danger",
+    title: response.accepted ? "Flight cut" : "Cut refused",
+    message: response.accepted
+      ? `Flight ${result?.closed ?? ""} closed${result?.opened ? `; flight ${result.opened} is open` : ""}.`
+      : (response.rejection?.message ?? response.message ?? response.command_id),
+    timestamp: response.timestamp,
+  };
 }
 
 function OpenFlight({ flightData }: { flightData: FlightDataDomainState | undefined }) {

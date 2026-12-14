@@ -3,8 +3,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { FlightDataClient } from "../api/flightData";
-import type { FlightDataDomainState, FlightTimeline } from "../generated/contracts";
+import type { CommandResponse, FlightDataDomainState, FlightTimeline } from "../generated/contracts";
 import type { RuntimeStoreState } from "../state";
+import { cutFlightDisabledReason } from "../format/flightData";
 import { FlightDataPage } from "./FlightDataPage";
 
 function flightData(overrides: Partial<FlightDataDomainState> = {}): FlightDataDomainState {
@@ -341,6 +342,53 @@ describe("FlightDataPage", () => {
     render(<FlightDataPage state={state()} flightDataClient={client} />);
     fireEvent.click(within(screen.getByRole("row", { name: "Flight 2026-12-02_13-40-02Z" })).getByRole("button", { name: "Details" }));
     expect(await screen.findByText("Timeline unavailable: no flight 2026-12-02_13-40-02Z on this runtime host")).toBeInTheDocument();
+  });
+
+  it("cuts the open flight with a note once nothing holds it", async () => {
+    const dispatch = vi.fn(() =>
+      Promise.resolve({
+        request_id: "r1",
+        command_id: "flight_data.cut",
+        accepted: true,
+        result: { closed: "2026-12-02_14-02-10Z", opened: "2026-12-02_14-30-00Z" },
+      }),
+    );
+    const idle = flightData();
+    idle.flight = { ...idle.flight!, mission_active: false, cut_hold: null };
+    render(<FlightDataPage state={state(idle)} dispatchCommand={dispatch} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Cut note" }), { target: { value: "battery swap" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cut flight" }));
+    expect(await screen.findByText("Flight 2026-12-02_14-02-10Z closed; flight 2026-12-02_14-30-00Z is open.")).toBeInTheDocument();
+    expect(dispatch).toHaveBeenCalledWith("flight_data.cut", { note: "battery swap" });
+  });
+
+  it("refuses the cut while armed, during a mission or without commands", () => {
+    const dispatch = vi.fn();
+    render(<FlightDataPage state={state()} dispatchCommand={dispatch} />);
+    expect(screen.getByRole("button", { name: "Cut flight" })).toBeDisabled();
+    expect(cutFlightDisabledReason(flightData(), true)).toBe("A mission is active.");
+    const armed = flightData();
+    armed.flight = { ...armed.flight!, armed: true };
+    expect(cutFlightDisabledReason(armed, true)).toBe("The aircraft is armed: disarm first.");
+    expect(cutFlightDisabledReason(flightData(), false)).toBe("Commands are unavailable.");
+    expect(cutFlightDisabledReason(flightData({ flight: null }), true)).toBe("No open flight.");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("shows a refused cut", async () => {
+    const dispatch = vi.fn(() =>
+      Promise.resolve({
+        request_id: "r2",
+        command_id: "flight_data.cut",
+        accepted: false,
+        rejection: { code: "handler_unavailable", message: "the aircraft is armed: disarm first", request_id: "r2", command_id: "flight_data.cut", retryable: true },
+      } as CommandResponse),
+    );
+    const idle = flightData();
+    idle.flight = { ...idle.flight!, mission_active: false, cut_hold: null };
+    render(<FlightDataPage state={state(idle)} dispatchCommand={dispatch} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cut flight" }));
+    expect(await screen.findByText("the aircraft is armed: disarm first")).toBeInTheDocument();
   });
 
   it("renders before any flight data arrived", () => {

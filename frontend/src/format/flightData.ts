@@ -94,6 +94,24 @@ export function flightPx4LogsLabel(flight: FlightSummary): string {
   return parts.join(", ");
 }
 
+// The operator's cut of the open flight (`iii flight-data cut`).
+export const FLIGHT_CUT_COMMAND = "flight_data.cut";
+
+// Why the open flight cannot be cut now (null: it can).
+export function cutFlightDisabledReason(
+  flightData: FlightDataDomainState | undefined,
+  canDispatch: boolean,
+): string | null {
+  const flight = flightData?.flight;
+  if (!canDispatch) return "Commands are unavailable.";
+  if (!flight) return "No open flight.";
+  if (flight.armed) return "The aircraft is armed: disarm first.";
+  if (flight.in_air) return "The aircraft is in the air.";
+  if (flight.mission_active) return "A mission is active.";
+  if (flight.custom_operation_active) return "A custom operation is active.";
+  return null;
+}
+
 export function cutHoldLabel(value?: string | null): string {
   if (value === "mission") return "held open by the active mission";
   if (value === "gripper_on_cable") return "held open: gripper closed on the cable";

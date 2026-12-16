@@ -40,6 +40,7 @@ export function ConfigurationPage({
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const stagedEdits = Object.values(staged);
   const writeDisabledReason = configurationWriteDisabledReason(state);
+  const activityLabel = configurationActivityLabel(state);
   const readDisabledReason = state.connection.commands_disabled_reason ?? undefined;
   const badges = configurationBadges(manifest, state, stagedEdits.length > 0);
   const rows = parameterRows(manifest);
@@ -223,6 +224,15 @@ export function ConfigurationPage({
           </label>
         </div>
         {manifestUnavailableReason ? <p className="control-hint">{manifestUnavailableReason}</p> : null}
+        {activityLabel ? (
+          <div className="control-callout" role="status">
+            <strong>{activityLabel} active: live tuning</strong>
+            <p>
+              Runtime-editable values can be applied now; a node takes a change when it next reads the value.
+              Constant and boot-only values, snapshot loads and defaults stay disabled until it ends.
+            </p>
+          </div>
+        ) : null}
         <div className="parameter-table-tools">
           <label>Node<select value={nodeFilter} onChange={(event) => setNodeFilter(event.target.value)}><option value="all">All nodes</option>{uniqueOptions(rows.map((row) => row.nodeLabel)).map((value) => <option key={value}>{value}</option>)}</select></label>
           <label>Group/category<select value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)}><option value="all">All groups</option>{uniqueOptions(rows.map((row) => row.groupLabel)).map((value) => <option key={value}>{value}</option>)}</select></label>
@@ -588,6 +598,18 @@ function findSnapshot(snapshots: SnapshotSummary[] | undefined, label: string): 
   return snapshots?.find((snapshot) => snapshot.label === label || snapshot.snapshot_id === label || snapshot.snapshot_id.endsWith(`/${label}.yaml`));
 }
 
+/** A mission or Custom Operation is active: only runtime-editable values may be applied (per parameter, from the server). */
+function configurationActivityLabel(state: RuntimeStoreState): string | undefined {
+  if (state.domains.mission?.latest?.mission_active === true || state.domains.mission?.mission_state === "active") {
+    return "Mission";
+  }
+  if (state.domains.operation?.latest?.operation_active === true || state.domains.operation?.active_operation_id) {
+    return "Custom Operation";
+  }
+  return undefined;
+}
+
+/** Snapshot writes (save, load, set default): refused during a mission or Custom Operation. */
 function configurationWriteDisabledReason(state: RuntimeStoreState): string | undefined {
   if (state.connection.commands_disabled_reason) {
     return state.connection.commands_disabled_reason;

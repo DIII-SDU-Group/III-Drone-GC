@@ -393,7 +393,7 @@ describe("ConfigurationPage", () => {
     expect(screen.getByText("Setting a default while runtime is active affects the next load or restart.")).toBeInTheDocument();
   });
 
-  it("disables writes in Mission mode while snapshot downloads remain available", () => {
+  it("disables snapshot writes in Mission mode while live values and snapshot downloads remain available", () => {
     const dispatchCommand = vi.fn();
     render(
       <ConfigurationPage
@@ -404,6 +404,9 @@ describe("ConfigurationPage", () => {
 
     expect(screen.getAllByText("configuration writes are disabled in Mission mode").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Save snapshot" })).toBeDisabled();
+    // Runtime-editable values stay editable (the server decides per parameter).
+    expect(screen.getByText("Mission active: live tuning")).toBeInTheDocument();
+    expect(screen.getByLabelText("/control/gains/p")).toBeEnabled();
 
     for (const download of screen.getAllByRole("button", { name: "Download" })) {
       expect(download).toBeEnabled();
